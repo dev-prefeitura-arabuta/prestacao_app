@@ -1,22 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   FlatList,
   RefreshControl,
-  SafeAreaView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { AccountabilityDetail, apiConfirmAllSent, apiSubmitAccountability, isNetworkError } from '../../api';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { WaQueueBanner } from '../../components/WaQueueBanner';
 import type { UploadQueueState } from '../../hooks/useUploadQueue';
 import type { WaQueueState } from '../../hooks/useWaRetryQueue';
-import { COLORS, getStatusStyle } from '../../theme/colors';
+import { COLORS, STATUS_STYLE, getStatusStyle } from '../../theme/colors';
+import { useHeaderTopPadding } from '../../theme/insets';
 import { styles } from '../../theme/styles';
 import { errorMessage, padItem } from '../../utils/format';
 import { AccountabilityItemScreen } from './AccountabilityItemScreen';
@@ -60,6 +62,17 @@ export function AccountabilityDetailScreen({
   onDuplicated?: () => void;
 }) {
   const [selectedItemNumber, setSelectedItemNumber] = useState<number | null>(initialItemNumber);
+  const headerTop = useHeaderTopPadding();
+
+  // Botão voltar do Android: item aberto → lista de itens → fecha a prestação
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedItemNumber !== null) setSelectedItemNumber(null);
+      else onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectedItemNumber, onClose]);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [confirmingAll, setConfirmingAll] = useState(false);
   const sentCount = detail.items.filter((i) => i.status === 'enviado' && i.attachments.length > 0).length;
@@ -170,6 +183,38 @@ export function AccountabilityDetailScreen({
   }
 
   const filledCount = detail.items.filter((i) => i.attachments.length > 0).length;
+  const totalItems = detail.items.length;
+  const filledPct = totalItems > 0 ? Math.round((filledCount / totalItems) * 100) : 0;
+  const statusCounts = Object.keys(STATUS_STYLE)
+    .map((key) => ({ key, count: detail.items.filter((i) => i.status === key).length }))
+    .filter((s) => s.count > 0);
+  const summaryCard = (
+    <View style={styles.summaryCard}>
+      <View style={styles.summaryTop}>
+        <Text style={styles.summaryTitle}>
+          {filledCount} de {totalItems} itens com anexo
+        </Text>
+        <Text style={styles.summaryPct}>{filledPct}%</Text>
+      </View>
+      <View style={styles.progressTrack}>
+        <View style={[styles.progressFill, { width: `${filledPct}%` }]} />
+      </View>
+      {statusCounts.length > 0 && (
+        <View style={styles.summaryChips}>
+          {statusCounts.map(({ key, count }) => {
+            const st = getStatusStyle(key);
+            return (
+              <View key={key} style={[styles.badge, { backgroundColor: st.bg }]}>
+                <Text style={[styles.badgeText, { color: st.fg }]}>
+                  {count} {st.label.toLowerCase()}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
   const offlineBanner = (
     <OfflineBanner
       offlineSince={offlineSince}
@@ -181,10 +226,10 @@ export function AccountabilityDetailScreen({
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <StatusBar style="light" />
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onClose} style={styles.backBtn}>
+      <View style={[styles.header, { paddingTop: headerTop }]}>
+        <TouchableOpacity onPress={onClose} style={styles.backBtn} hitSlop={10} accessibilityRole="button">
           <Text style={styles.backBtnText}>← Voltar</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
@@ -202,6 +247,7 @@ export function AccountabilityDetailScreen({
           isAdmin ? (
             <View style={{ marginBottom: 10 }}>
               {offlineBanner}
+              {summaryCard}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={[styles.menuSectionLabel, { marginBottom: 0 }]}>ITENS ({detail.items.length})</Text>
                 <TouchableOpacity style={[styles.waSmallPillBtn, { marginTop: 0 }]} onPress={() => openReminder(null)}>
@@ -234,7 +280,11 @@ export function AccountabilityDetailScreen({
               </View>
             </View>
           ) : (
-            offlineBanner
+            <View>
+              {offlineBanner}
+              {summaryCard}
+              <Text style={styles.menuSectionLabel}>SEUS ITENS ({totalItems})</Text>
+            </View>
           )
         }
         renderItem={({ item }) => {
@@ -242,9 +292,11 @@ export function AccountabilityDetailScreen({
           const itemQueued = uploads.pendingFor(detail.id, item.item_number).length;
           return (
             <TouchableOpacity
-              style={styles.itemCard}
+              style={[styles.itemCard, { borderLeftWidth: 4, borderLeftColor: st.fg }]}
               activeOpacity={0.82}
               onPress={() => setSelectedItemNumber(item.item_number)}
+              accessibilityRole="button"
+              accessibilityLabel={`Item ${padItem(item.item_number)}, ${st.label}, ${item.title}`}
             >
               <View style={styles.itemTop}>
                 <Text style={styles.itemNum}>Item {padItem(item.item_number)}</Text>
@@ -266,7 +318,7 @@ export function AccountabilityDetailScreen({
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Text style={styles.itemOpenCue}>Abrir e ver anexos</Text>
+                  <Text style={styles.itemOpenCue}>Abrir</Text>
                   <FontAwesome5 name="chevron-right" size={11} color={COLORS.shieldBlue} />
                 </View>
               </View>
@@ -330,7 +382,7 @@ export function AccountabilityDetailScreen({
                 <View style={styles.submitPendingBanner}>
                   <FontAwesome5 name="info-circle" size={15} color={COLORS.shieldBlue} />
                   <Text style={styles.submitPendingText}>
-                    Adicione pelo menos 1 anexo em todos os seus itens ({filledCount}/{detail.items.length}) para liberar
+                    Adicione pelo menos 1 anexo em todos os seus itens ({filledCount}/{totalItems}) para liberar
                     o botão de confirmar envio.
                   </Text>
                 </View>

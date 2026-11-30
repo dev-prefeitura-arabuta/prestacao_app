@@ -2,6 +2,7 @@ import React from 'react';
 import { FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { ReviewQueueRow, apiGetReviewQueue } from '../../api';
+import { EmptyState } from '../../components/ui';
 import { useScreenData } from '../../hooks/useScreenData';
 import { COLORS } from '../../theme/colors';
 import { styles } from '../../theme/styles';
@@ -28,7 +29,9 @@ export function ReviewQueueScreen({
       ListHeaderComponent={
         <Text style={styles.menuSectionLabel}>AGUARDANDO AVALIAÇÃO ({data.length}) • MAIS ANTIGOS PRIMEIRO</Text>
       }
-      ListEmptyComponent={<Text style={styles.emptyText}>Tudo em dia! Nenhum item aguardando avaliação.</Text>}
+      ListEmptyComponent={
+        loading ? undefined : <EmptyState icon="check-circle" title="Tudo em dia!" text="Nenhum item aguardando avaliação." />
+      }
       renderItem={({ item: row }) => (
         <TouchableOpacity style={styles.accCard} onPress={() => onOpenItem(row.accountability_id, row.item_number)}>
           <View style={styles.itemTop}>

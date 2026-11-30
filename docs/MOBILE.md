@@ -143,7 +143,7 @@ Ver detalhamento item a item em [MOBILE_ROUTES.md §5](MOBILE_ROUTES.md#5-compon
 | Sincronização em segundo plano | **Não** | Sem background fetch/task: as filas só andam com o app aberto | — |
 | Abrir links externos | Sim | `Linking.openURL` para PDFs/ZIPs (navegador), `wa.me` e painel web de logs | várias telas |
 | Impressão | Não | (A impressão/PDF consolidado existe só no web) | — |
-| Botão "voltar" do Android | **Não tratado** | Não há `BackHandler`: o botão físico fecha o app em vez de voltar de tela | — |
+| Botão "voltar" do Android | Sim | `BackHandler`: item → lista de itens → fecha a prestação; telas internas voltam ao "pai" (menu/configurações); edição de usuário e telas de login tratam o próprio voltar; na tela inicial sai do app | `App.tsx`, `AccountabilityDetailScreen.tsx`, `UsersScreen.tsx`, `AuthFlow.tsx` |
 
 ## 9. Segurança mobile
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { styles } from '../theme/styles';
+import { useHeaderTopPadding } from '../theme/insets';
 import { BrandShieldIcon } from './Brand';
 
 /** Cabeçalho azul das telas autenticadas, com o sininho de notificações (admin). */
@@ -14,8 +15,9 @@ export function AppHeader({
   userName: string;
   bell?: { enabled: boolean; unread: number; onPress: () => void };
 }) {
+  const paddingTop = useHeaderTopPadding();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { paddingTop }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
           <BrandShieldIcon size={30} />
@@ -28,7 +30,14 @@ export function AppHeader({
         </View>
 
         {bell && (
-          <TouchableOpacity style={styles.notifBellBtn} onPress={bell.onPress}>
+          <TouchableOpacity
+            style={styles.notifBellBtn}
+            onPress={bell.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={
+              bell.enabled && bell.unread > 0 ? `Notificações, ${bell.unread} não lida(s)` : 'Notificações'
+            }
+          >
             <FontAwesome5
               name={bell.enabled ? 'bell' : 'bell-slash'}
               size={18}

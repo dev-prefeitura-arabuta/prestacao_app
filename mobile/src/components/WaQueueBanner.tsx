@@ -28,7 +28,13 @@ export function WaQueueBanner({
           <Text style={styles.waQueueRetryText}>Reenviar</Text>
         )}
       </TouchableOpacity>
-      <TouchableOpacity style={styles.waQueueClearBtn} onPress={wa.clear}>
+      <TouchableOpacity
+        style={styles.waQueueClearBtn}
+        onPress={wa.clear}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Descartar cobranças em cache"
+      >
         <FontAwesome5 name="times" size={12} color="#92400e" />
       </TouchableOpacity>
     </View>

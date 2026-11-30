@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, SafeAreaView, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { MobileUser, QuickLoginUser, apiGetQuickLoginUsers, apiLogin } from '../../api';
 import { DesktopLogo } from '../../components/Brand';
@@ -58,7 +59,7 @@ export function LoginScreen({
   const selectedQuick = quickUsers.find((u) => u.email === email);
 
   return (
-    <SafeAreaView style={styles.guestRoot}>
+    <SafeAreaView style={styles.guestRoot} edges={['left', 'right', 'bottom']}>
       <StatusBar style="dark" />
       <GuestTopBar onBrandPress={onHome} backLabel="← Home" onBack={onHome} />
 

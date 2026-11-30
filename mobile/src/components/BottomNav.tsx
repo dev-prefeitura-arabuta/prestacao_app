@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { AppScreen } from '../navigation/types';
 import { COLORS } from '../theme/colors';
+import { useBottomInset } from '../theme/insets';
 import { styles } from '../theme/styles';
 
 function NavItem({
@@ -21,7 +22,13 @@ function NavItem({
 }) {
   const iconColor = color ?? (active ? COLORS.orange : COLORS.muted);
   return (
-    <TouchableOpacity style={[styles.bottomNavItem, active && styles.bottomNavItemActive]} onPress={onPress}>
+    <TouchableOpacity
+      style={[styles.bottomNavItem, active && styles.bottomNavItemActive]}
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!active }}
+    >
       <FontAwesome5 name={icon} size={18} color={iconColor} style={{ marginBottom: 4 }} />
       <Text style={[styles.bottomNavLabel, active && styles.bottomNavLabelActive, color ? { color } : null]}>
         {label}
@@ -44,9 +51,11 @@ export function BottomNav({
 }) {
   const inMenu = screen === 'menu' || screen === 'annual_history' || screen === 'audit';
   const inSettings = screen === 'settings' || screen === 'users' || screen === 'profile';
+  // Mantém os ícones acima da barra de gestos/botões do Android (edge-to-edge)
+  const paddingBottom = useBottomInset(6);
 
   return (
-    <View style={styles.bottomNav}>
+    <View style={[styles.bottomNav, { paddingBottom }]} accessibilityRole="tablist">
       {isAdmin && <NavItem icon="bars" label="Menu" active={inMenu} onPress={() => onNavigate('menu')} />}
 
       <NavItem

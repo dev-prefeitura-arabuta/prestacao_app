@@ -36,7 +36,7 @@ Rotas internas (`AppScreen`, em [`src/navigation/types.ts`](../mobile/src/naviga
 - `renderScreen()` retorna `null` para telas de admin quando `!isAdmin`.
 - O servidor aplica a regra de verdade (`auth.mobile:admin`).
 
-**Botão voltar**: só os botões "← Voltar" da interface. O botão físico/gesto do Android não é interceptado (`BackHandler` não é usado) e fecha o app.
+**Botão voltar**: além dos botões "← Voltar" da interface, o botão físico/gesto do Android é tratado por `BackHandler` (volta para a tela "pai"; na tela inicial fecha o app).
 
 ## 2. Diagramas
 

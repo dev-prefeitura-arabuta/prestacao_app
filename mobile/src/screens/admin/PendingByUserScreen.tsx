@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Linking, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { PendingPersonRow, apiGetPendingByUser, apiRemindWhatsapp, isNetworkError } from '../../api';
+import { EmptyState } from '../../components/ui';
 import { useScreenData } from '../../hooks/useScreenData';
 import { styles } from '../../theme/styles';
 import { errorMessage, padItem } from '../../utils/format';
@@ -50,7 +51,11 @@ export function PendingByUserScreen({
       contentContainerStyle={{ padding: 14 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}
       ListHeaderComponent={<Text style={styles.menuSectionLabel}>PESSOAS COM PENDÊNCIAS ({data.length})</Text>}
-      ListEmptyComponent={<Text style={styles.emptyText}>Ninguém com pendências nas prestações em andamento.</Text>}
+      ListEmptyComponent={
+        loading ? undefined : (
+          <EmptyState icon="user-check" title="Sem pendências" text="Ninguém com pendências nas prestações em andamento." />
+        )
+      }
       renderItem={({ item: row }) => (
         <View style={styles.accCard}>
           <View style={styles.itemTop}>

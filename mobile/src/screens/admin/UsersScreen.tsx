@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, BackHandler, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { EditableUserDetail, MobileUser, apiGetUserDetail, apiGetUsers } from '../../api';
 import { BackLink } from '../../components/ui';
@@ -14,6 +14,16 @@ export function UsersScreen({ token, onBack }: { token: string; onBack: () => vo
   const { data: users, loading, reload } = useScreenData<MobileUser[]>(() => apiGetUsers(token), []);
   const [editingUser, setEditingUser] = useState<EditableUserDetail | null>(null);
   const [openingUser, setOpeningUser] = useState(false);
+
+  // Botão voltar do Android fecha a edição antes de sair da tela
+  useEffect(() => {
+    if (!editingUser) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setEditingUser(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [editingUser]);
 
   async function openEditUser(userId: number) {
     setOpeningUser(true);

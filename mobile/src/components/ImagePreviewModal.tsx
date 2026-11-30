@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, Modal, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { useHeaderTopPadding } from '../theme/insets';
 import { styles } from '../theme/styles';
 
 export function ImagePreviewModal({
@@ -10,10 +11,11 @@ export function ImagePreviewModal({
   image: { uri: string; name: string } | null;
   onClose: () => void;
 }) {
+  const paddingTop = useHeaderTopPadding(12);
   return (
     <Modal visible={image !== null} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.previewModalBg}>
-        <View style={styles.previewModalHeader}>
+        <View style={[styles.previewModalHeader, { paddingTop }]}>
           <Text style={styles.previewModalTitle} numberOfLines={1}>
             {image?.name || 'Visualização'}
           </Text>

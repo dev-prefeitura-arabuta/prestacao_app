@@ -4,7 +4,6 @@ import {
   Alert,
   Linking,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleProp,
   Text,
@@ -13,6 +12,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { AccountabilityDetail, ChecklistItem, apiDeleteAttachment, apiUploadAttachment, isNetworkError } from '../../api';
@@ -22,9 +22,11 @@ import type { UploadQueueState } from '../../hooks/useUploadQueue';
 import { PendingUpload, newUploadId, pendingUploadUri } from '../../offline/uploadQueue';
 import { ReviewActions } from './ReviewActions';
 import { COLORS, getStatusStyle } from '../../theme/colors';
+import { useHeaderTopPadding } from '../../theme/insets';
 import { styles } from '../../theme/styles';
 import { IMAGE_EXTS, errorMessage, formatFileSize, joinApiUrl, padItem } from '../../utils/format';
 import { ImageSource, pickImage } from '../../utils/pickImage';
+import { notifySuccess } from '../../utils/toast';
 
 type Attachment = ChecklistItem['attachments'][number];
 
@@ -76,6 +78,7 @@ export function AccountabilityItemScreen({
   const [uploading, setUploading] = useState(false);
   const [deletingAttId, setDeletingAttId] = useState<number | null>(null);
   const [previewImage, setPreviewImage] = useState<{ uri: string; name: string } | null>(null);
+  const headerTop = useHeaderTopPadding();
 
   const st = getStatusStyle(item.status);
   const numPad = padItem(item.item_number);
@@ -89,7 +92,7 @@ export function AccountabilityItemScreen({
     const uploadId = newUploadId();
     try {
       await apiUploadAttachment(token, detail.id, item.item_number, file, uploads.supported ? uploadId : undefined);
-      Alert.alert('Sucesso', successMsg);
+      notifySuccess('Sucesso', successMsg);
       await onReload();
     } catch (e: unknown) {
       if (!uploads.supported || !isNetworkError(e)) throw e;
@@ -171,10 +174,17 @@ export function AccountabilityItemScreen({
     }
   }
 
+  function confirmDelete(att: Attachment) {
+    Alert.alert('Excluir anexo', `Excluir "${att.original_name}"? Esta ação não pode ser desfeita.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Excluir', style: 'destructive', onPress: () => handleDelete(att.id) },
+    ]);
+  }
+
   async function handleDelete(attId: number) {
     setDeletingAttId(attId);
     try {
-      Alert.alert('Sucesso', await apiDeleteAttachment(token, attId));
+      notifySuccess('Sucesso', await apiDeleteAttachment(token, attId));
       await onReload();
     } catch (e: unknown) {
       Alert.alert('Erro', errorMessage(e, 'Não foi possível remover o anexo.'));
@@ -184,10 +194,10 @@ export function AccountabilityItemScreen({
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <StatusBar style="light" />
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+      <View style={[styles.header, { paddingTop: headerTop }]}>
+        <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={10} accessibilityRole="button">
           <Text style={styles.backBtnText}>← Voltar para Itens</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>
@@ -323,7 +333,7 @@ export function AccountabilityItemScreen({
                   {canEdit && (
                     <TouchableOpacity
                       style={[styles.attDeleteBtn, deleting && { opacity: 0.6 }]}
-                      onPress={() => handleDelete(att.id)}
+                      onPress={() => confirmDelete(att)}
                       disabled={deleting}
                     >
                       {deleting ? (
@@ -345,14 +355,20 @@ export function AccountabilityItemScreen({
         {canEdit && (
           <View style={{ marginTop: 10 }}>
             <Text style={styles.menuSectionLabel}>ADICIONAR ANEXO</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            {uploading && (
+              <View style={styles.uploadingBanner}>
+                <ActivityIndicator size="small" color={COLORS.shieldBlue} />
+                <Text style={styles.uploadingText}>Enviando anexo, aguarde...</Text>
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8, opacity: uploading ? 0.5 : 1 }}>
               <TouchableOpacity
                 style={[styles.uploadBtn, uploadRowBtn, { backgroundColor: COLORS.orange }]}
                 onPress={() => handleUploadPhoto('camera')}
                 disabled={uploading}
               >
                 <FontAwesome5 name="camera" size={14} color="#ffffff" />
-                <Text style={styles.uploadBtnText}>{uploading ? 'Enviando...' : 'Câmera'}</Text>
+                <Text style={styles.uploadBtnText}>Câmera</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -369,6 +385,7 @@ export function AccountabilityItemScreen({
               style={[
                 styles.uploadBtn,
                 { marginTop: 8, paddingVertical: 11, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+                uploading && { opacity: 0.5 },
               ]}
               onPress={handleUploadFile}
               disabled={uploading}

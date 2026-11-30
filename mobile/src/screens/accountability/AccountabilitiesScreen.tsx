@@ -3,6 +3,7 @@ import { FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-na
 import { FontAwesome5 } from '@expo/vector-icons';
 import { AccountabilitySummary, apiGetAccountabilities } from '../../api';
 import { OfflineBanner } from '../../components/OfflineBanner';
+import { EmptyState } from '../../components/ui';
 import { WaQueueBanner } from '../../components/WaQueueBanner';
 import type { UploadQueueState } from '../../hooks/useUploadQueue';
 import { Cached, loadWithCache } from '../../offline/screenCache';
@@ -75,7 +76,15 @@ export function AccountabilitiesScreen({
             offlineBanner
           )
         }
-        ListEmptyComponent={<Text style={styles.emptyText}>Nenhuma prestação em andamento encontrada.</Text>}
+        ListEmptyComponent={
+          loading ? undefined : (
+            <EmptyState
+              icon="folder-open"
+              title="Nenhuma prestação em andamento"
+              text={isAdmin ? 'Toque em "Novo" para criar uma prestação.' : 'Quando houver itens liberados para você, eles aparecerão aqui.'}
+            />
+          )
+        }
         renderItem={({ item }) => (
           <TouchableOpacity style={styles.accCard} onPress={() => onOpenDetail(item.id)}>
             {uploads.pendingFor(item.id).length > 0 ? (

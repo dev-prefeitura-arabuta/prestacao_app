@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Alert, SafeAreaView, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiForgotPassword, apiResetPassword, apiVerifyResetCode } from '../../api';
 import { DesktopLogo } from '../../components/Brand';
 import { Feedback, FeedbackBox, PrimaryButton } from '../../components/ui';
@@ -101,7 +102,7 @@ export function ForgotPasswordScreen({
   );
 
   return (
-    <SafeAreaView style={styles.guestRoot}>
+    <SafeAreaView style={styles.guestRoot} edges={['left', 'right', 'bottom']}>
       <StatusBar style="dark" />
       <GuestTopBar onBrandPress={onHome} backLabel="← Login" onBack={onBackToLogin} />
 

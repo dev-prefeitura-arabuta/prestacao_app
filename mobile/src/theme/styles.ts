@@ -1,8 +1,8 @@
-import { Platform, StatusBar as RNStatusBar, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { COLORS } from './colors';
 
-const NAV_TOP_PADDING =
-  Platform.OS === 'android' ? (RNStatusBar.currentHeight || 32) + 14 : Platform.OS === 'ios' ? 16 : 14;
+// O espaço da barra de status é somado em cada tela via useHeaderTopPadding() (theme/insets.ts)
+const NAV_TOP_PADDING = 14;
 
 export const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.bgSoft },
@@ -1046,4 +1046,48 @@ export const styles = StyleSheet.create({
   bottomNavIcon: { fontSize: 19, marginBottom: 2 },
   bottomNavLabel: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
   bottomNavLabelActive: { color: COLORS.orange, fontWeight: '800' },
+
+  /* Estado vazio com ícone */
+  emptyState: { alignItems: 'center', paddingVertical: 40, paddingHorizontal: 24 },
+  emptyStateIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyStateTitle: { fontSize: 15, fontWeight: '800', color: COLORS.shieldDark, textAlign: 'center' },
+  emptyStateText: { fontSize: 13, color: COLORS.muted, textAlign: 'center', marginTop: 4, lineHeight: 19 },
+
+  /* Resumo de progresso no topo do detalhe da prestação */
+  summaryCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    marginBottom: 12,
+  },
+  summaryTop: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 },
+  summaryTitle: { fontSize: 13, fontWeight: '800', color: COLORS.shieldDark },
+  summaryPct: { fontSize: 20, fontWeight: '800', color: COLORS.success },
+  summaryChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+
+  /* Envio de anexo em andamento */
+  uploadingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 10,
+  },
+  uploadingText: { flex: 1, fontSize: 13, fontWeight: '700', color: COLORS.shieldDark },
 });

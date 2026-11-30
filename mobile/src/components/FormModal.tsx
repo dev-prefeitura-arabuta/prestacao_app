@@ -30,7 +30,7 @@ export function FormModal({
                 {title}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose}>
+            <TouchableOpacity onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Fechar">
               <FontAwesome5 name="times" size={18} color={COLORS.muted} />
             </TouchableOpacity>
           </View>

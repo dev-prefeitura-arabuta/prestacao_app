@@ -49,10 +49,28 @@ export function FeedbackBox({ feedback, strong }: { feedback: Feedback; strong?:
   );
 }
 
+/** Estado vazio de listas: ícone + título + texto de apoio. */
+export function EmptyState({ icon, title, text }: { icon: string; title: string; text?: string }) {
+  return (
+    <View style={styles.emptyState}>
+      <View style={styles.emptyStateIcon}>
+        <FontAwesome5 name={icon} size={24} color={COLORS.muted} />
+      </View>
+      <Text style={styles.emptyStateTitle}>{title}</Text>
+      {text ? <Text style={styles.emptyStateText}>{text}</Text> : null}
+    </View>
+  );
+}
+
 /** Link "← Voltar ..." no topo das telas internas. */
 export function BackLink({ label, onPress, marginBottom = 16 }: { label: string; onPress: () => void; marginBottom?: number }) {
   return (
-    <TouchableOpacity style={[styles.topBarBackBtn, { alignSelf: 'flex-start', marginBottom }]} onPress={onPress}>
+    <TouchableOpacity
+      style={[styles.topBarBackBtn, { alignSelf: 'flex-start', marginBottom }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      hitSlop={8}
+    >
       <Text style={styles.topBarBackText}>{label}</Text>
     </TouchableOpacity>
   );

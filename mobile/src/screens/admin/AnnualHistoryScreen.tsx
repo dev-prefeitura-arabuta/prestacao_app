@@ -1,6 +1,7 @@
 import React from 'react';
 import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { apiGetAnnualHistory } from '../../api';
+import { EmptyState } from '../../components/ui';
 import { useScreenData } from '../../hooks/useScreenData';
 import { HistoryYears } from '../../navigation/types';
 import { styles } from '../../theme/styles';
@@ -25,7 +26,9 @@ export function AnnualHistoryScreen({
       refreshControl={<RefreshControl refreshing={loading || openingDetail} onRefresh={reload} />}
     >
       {Object.keys(years).length === 0 ? (
-        <Text style={styles.emptyText}>Nenhuma prestação finalizada no histórico anual.</Text>
+        loading ? null : (
+          <EmptyState icon="calendar-alt" title="Histórico vazio" text="Nenhuma prestação finalizada no histórico anual." />
+        )
       ) : (
         Object.entries(years)
           .filter(([yr]) => !year || yr === year)

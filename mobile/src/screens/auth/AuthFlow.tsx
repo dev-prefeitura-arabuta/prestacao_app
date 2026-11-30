@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { BackHandler } from 'react-native';
 import { MobileUser } from '../../api';
 import { GuestScreen } from '../../navigation/types';
 import { ForgotPasswordScreen } from './ForgotPasswordScreen';
@@ -19,6 +20,16 @@ export function AuthFlow({
   onLoggedIn: (token: string, user: MobileUser) => void;
 }) {
   const [screen, setScreen] = useState<GuestScreen>('home');
+
+  // Botão voltar do Android: esqueci senha → login → boas-vindas → sai do app
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (screen === 'home') return false;
+      setScreen(screen === 'forgot' ? 'login' : 'home');
+      return true;
+    });
+    return () => sub.remove();
+  }, [screen]);
 
   if (screen === 'home') {
     return <WelcomeScreen onEnter={() => setScreen('login')} />;

@@ -193,6 +193,56 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
             color: #475569;
         }
 
+        .btn-android-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.5rem 1.15rem 0.5rem 0.9rem;
+            background-color: #000000;
+            color: #ffffff;
+            border: 1px solid #a6a6a6;
+            border-radius: 10px;
+            text-decoration: none;
+            line-height: 1.1;
+            transition: background-color 0.15s ease, transform 0.12s ease;
+        }
+
+        .btn-android-badge:hover {
+            background-color: #1f1f1f;
+            transform: translateY(-1px);
+        }
+
+        .btn-android-badge svg {
+            width: 30px;
+            height: 30px;
+            fill: #3ddc84; /* verde oficial do Android */
+            flex-shrink: 0;
+        }
+
+        .btn-android-badge .badge-text {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .btn-android-badge .badge-small {
+            font-size: 0.68rem;
+            font-weight: 500;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+        }
+
+        .btn-android-badge .badge-big {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .btn-android-badge .badge-big small {
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: #cbd5e1;
+        }
+
         .btn-secondary-lg[hidden],
         .install-help[hidden] {
             display: none;
@@ -265,10 +315,12 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
                     Acessar Sistema →
                 </a>
                 <?php if (! empty($apkAvailable)): ?>
-                <a href="<?= site_url('download/android') ?>" class="btn-secondary-lg" download>
+                <a href="<?= site_url('download/android') ?>" class="btn-android-badge" download aria-label="Baixar app para Android">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22a11.4 11.4 0 0 0-9.84 0L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
-                    Baixar app Android
-                    <?php if (! empty($apkSizeMb)): ?><small>(<?= esc((string) $apkSizeMb) ?> MB)</small><?php endif; ?>
+                    <span class="badge-text">
+                        <span class="badge-small">Baixar app para</span>
+                        <span class="badge-big">Android<?php if (! empty($apkSizeMb)): ?> <small>· <?= esc((string) $apkSizeMb) ?> MB</small><?php endif; ?></span>
+                    </span>
                 </a>
                 <?php endif; ?>
                 <button type="button" id="pwa-install" class="btn-secondary-lg" hidden>

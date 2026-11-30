@@ -41,7 +41,6 @@
 |---|---|---|---|
 | MOB-01 | Alta | URL da API fixa em código; `getApiUrl()` troca a URL salva (inclusive a HTTPS de produção) pelo IP local; não há tela para configurar — README diz o contrário | `api.ts`, [`README.md`](../README.md) |
 | MOB-02 | Média | Sem tratamento global de 401: sessão expirada mostra só alertas de erro | `useScreenData.ts` |
-| MOB-03 | Média | Botão voltar do Android fecha o app (sem `BackHandler`) | `App.tsx` |
 | MOB-04 | Média | Chamada a endpoint inexistente `/api/mobile/spreadsheet` (`apiGetSpreadsheetSummary`, sem uso) e `apiGetSettingsSummary` sem tela | `api.ts` |
 | MOB-05 | Média | Pasta `android/` fora do git: customizações nativas não versionadas; build depende de `prebuild` | `mobile/.gitignore` |
 | MOB-06 | Baixa | Dois estilos de tratamento de erro em `api.ts` (com e sem `ApiError`) | `api.ts` |

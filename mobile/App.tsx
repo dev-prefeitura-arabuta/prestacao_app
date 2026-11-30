@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, SafeAreaView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Image, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   AccountabilityDetail,
   AdminNotificationItem,
@@ -44,6 +45,22 @@ function homeScreenFor(user: MobileUser): AppScreen {
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
+  );
+}
+
+/** Tela "pai" de cada tela para o botão voltar do Android (null = tela inicial, sai do app). */
+function parentScreen(screen: AppScreen, isAdmin: boolean): AppScreen | null {
+  if (!isAdmin) return screen === 'profile' ? 'accountabilities' : null;
+  if (screen === 'menu') return null;
+  if (screen === 'profile' || screen === 'users') return 'settings';
+  return 'menu';
+}
+
+function AppContent() {
   const [booting, setBooting] = useState(true);
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
   const [token, setToken] = useState<string | null>(null);
@@ -102,6 +119,30 @@ export default function App() {
     }
   }, [user, isAdmin, isDeveloper, screen]);
 
+  // Botão voltar do Android. O detalhe da prestação, a edição de usuário e o fluxo de login
+  // registram os próprios handlers (o último registrado tem prioridade); modais usam onRequestClose.
+  // O handler é registrado uma única vez (no boot) para ficar abaixo dos handlers das telas internas;
+  // a ref mantém a lógica com o estado atual.
+  const backRef = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    backRef.current = () => {
+      if (!user || detail) return false;
+      if (isDeveloper) {
+        if (!devProfileOpen) return false;
+        setDevProfileOpen(false);
+        return true;
+      }
+      const parent = parentScreen(screen, isAdmin);
+      if (!parent) return false;
+      navigateTo(parent);
+      return true;
+    };
+  });
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => backRef.current());
+    return () => sub.remove();
+  }, []);
+
   function handleLoggedIn(newToken: string, newUser: MobileUser) {
     setToken(newToken);
     setUser(newUser);
@@ -122,7 +163,10 @@ export default function App() {
       );
       return;
     }
-    await doLogout(false);
+    Alert.alert('Sair da conta', 'Deseja realmente sair?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Sair', style: 'destructive', onPress: () => doLogout(false) },
+    ]);
   }
 
   async function doLogout(discardUploads: boolean) {
@@ -189,7 +233,7 @@ export default function App() {
   // Conta de desenvolvedor: só o próprio perfil (logs e configurações ficam no painel web)
   if (isDeveloper) {
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
         <StatusBar style="light" />
         <AppHeader title={devProfileOpen ? 'Meu Perfil' : 'Desenvolvedor'} userName={user.name} />
         <View style={{ flex: 1 }}>
@@ -309,7 +353,7 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       <StatusBar style="light" />
       <AppHeader
         title={SCREEN_TITLES[screen]}
