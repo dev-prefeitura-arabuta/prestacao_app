@@ -11,6 +11,7 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @include('partials.pwa')
     <title><?= esc($appName) ?> - <?= esc($companyName) ?></title>
     <style>
         * {
@@ -160,6 +161,64 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
             transform: translateY(-1px);
         }
 
+        .btn-secondary-lg {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.85rem 1.6rem;
+            background-color: #ffffff;
+            color: #0b4ea2;
+            border: 1px solid #0b4ea2;
+            text-decoration: none;
+            border-radius: 8px;
+            font-size: 0.96rem;
+            font-weight: 700;
+            transition: background-color 0.15s ease, transform 0.12s ease;
+        }
+
+        .btn-secondary-lg:hover {
+            background-color: #eff6ff;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary-lg svg {
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+            flex-shrink: 0;
+        }
+
+        .btn-secondary-lg small {
+            font-weight: 500;
+            color: #475569;
+        }
+
+        .btn-secondary-lg[hidden],
+        .install-help[hidden] {
+            display: none;
+        }
+
+        button.btn-secondary-lg {
+            font-family: inherit;
+            cursor: pointer;
+        }
+
+        .install-help {
+            margin-top: 1.25rem;
+            padding: 1rem 1.15rem;
+            text-align: left;
+            font-size: 0.92rem;
+            line-height: 1.5;
+            color: #334155;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+        }
+
+        .install-help ol {
+            margin: 0.4rem 0 0 1.2rem;
+        }
+
         .footer {
             text-align: center;
             padding: 1.25rem;
@@ -205,6 +264,25 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
                 <a href="<?= site_url('login') ?>" class="btn-primary-lg">
                     Acessar Sistema →
                 </a>
+                <?php if (! empty($apkAvailable)): ?>
+                <a href="<?= site_url('download/android') ?>" class="btn-secondary-lg" download>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22a11.4 11.4 0 0 0-9.84 0L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+                    Baixar app Android
+                    <?php if (! empty($apkSizeMb)): ?><small>(<?= esc((string) $apkSizeMb) ?> MB)</small><?php endif; ?>
+                </a>
+                <?php endif; ?>
+                <button type="button" id="pwa-install" class="btn-secondary-lg" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2z"/></svg>
+                    Instalar app
+                </button>
+            </div>
+            <div id="pwa-ios-help" class="install-help" hidden>
+                <strong>Instalar no iPhone / iPad</strong>
+                <ol>
+                    <li>Abra esta página no <strong>Safari</strong>.</li>
+                    <li>Toque em <strong>Compartilhar</strong> (quadrado com seta para cima).</li>
+                    <li>Escolha <strong>Adicionar à Tela de Início</strong> e confirme.</li>
+                </ol>
             </div>
         </section>
     </main>
@@ -212,6 +290,41 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
     <footer class="footer">
         &copy; <?= date('Y') ?> <?= esc($companyName) ?><?= $companyCnpj !== '' ? ' • CNPJ: ' . esc($companyCnpj) : '' ?> — <?= esc($appName) ?>
     </footer>
+    <script>
+        (function () {
+            var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            if (standalone) return;
+
+            var btn = document.getElementById('pwa-install');
+            var help = document.getElementById('pwa-ios-help');
+            var ua = navigator.userAgent;
+            var isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            var deferred = null;
+
+            // Android/Chrome/Edge: o navegador oferece o prompt de instalação.
+            window.addEventListener('beforeinstallprompt', function (e) {
+                e.preventDefault();
+                deferred = e;
+                btn.hidden = false;
+            });
+            window.addEventListener('appinstalled', function () {
+                btn.hidden = true;
+                deferred = null;
+            });
+
+            // iPhone/iPad: não há prompt; a instalação é pelo menu Compartilhar do Safari.
+            if (isIos) btn.hidden = false;
+
+            btn.addEventListener('click', function () {
+                if (deferred) {
+                    deferred.prompt();
+                    deferred.userChoice.finally(function () { deferred = null; btn.hidden = true; });
+                } else {
+                    help.hidden = !help.hidden;
+                }
+            });
+        })();
+    </script>
 </body>
 
 </html>

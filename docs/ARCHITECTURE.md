@@ -106,7 +106,7 @@ flowchart TD
 
 | Métrica | Valor |
 |---|---|
-| Rotas HTTP | 105 (71 web + 33 API + `/up`) |
+| Rotas HTTP | 106 (72 web + 33 API + `/up`) |
 | Controllers | 12 |
 | Services | 17 |
 | Models | 13 |

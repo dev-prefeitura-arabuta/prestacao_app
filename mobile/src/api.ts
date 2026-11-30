@@ -6,7 +6,13 @@ const USER_KEY = '@prestacao_user';
 const API_URL_KEY = '@prestacao_api_url';
 const WA_QUEUE_KEY = '@prestacao_wa_retry_queue';
 
-export const DEFAULT_API_URL = 'http://192.168.11.86:8000';
+/**
+ * URL padrão do backend. Pode ser trocada no build via EXPO_PUBLIC_API_URL (ver eas.json).
+ * Precisa ser HTTPS: o iOS bloqueia HTTP sem TLS (App Transport Security).
+ */
+export const DEFAULT_API_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://prestacao.sidelabs.com.br'
+).replace(/\/+$/, '');
 
 /**
  * Erro de chamada à API. `network = true` quando não houve resposta do servidor
@@ -141,7 +147,7 @@ export async function getApiUrl(): Promise<string> {
     saved === 'http://localhost:8000' ||
     saved === 'http://10.0.2.2:8000' ||
     saved === 'http://192.168.11.4:8000' ||
-    saved === 'https://prestacao.sidelabs.com.br'
+    saved === 'http://192.168.11.86:8000'
   ) {
     await AsyncStorage.setItem(API_URL_KEY, DEFAULT_API_URL);
     return DEFAULT_API_URL;

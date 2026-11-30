@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 // Home Pública e Logo
 Route::get('/', [HomeController::class, 'index']);
 Route::get('app-logo', [SettingsController::class, 'appLogo']);
+Route::get('download/android', [HomeController::class, 'downloadAndroid']);
 
 // Autenticação
 Route::get('login', [AuthController::class, 'login'])->name('login');

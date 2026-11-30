@@ -9,6 +9,7 @@ $logoUrl     = site_url('app-logo') . (! empty($genSettings['app_logo']) ? '?v='
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @include('partials.pwa')
     <title>Login - <?= esc($appName) ?></title>
     <style>
         * {

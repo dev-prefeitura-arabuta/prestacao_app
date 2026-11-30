@@ -12,7 +12,8 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "br.gov.arabuta.prestacaocontas"
     },
     "android": {
       "package": "br.gov.arabuta.prestacaocontas",
@@ -24,6 +25,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2f8b41da-9dad-48d4-9e16-2aa2eb6891c2"
+      }
+    },
+    "owner": "sidemarju"
   }
 }

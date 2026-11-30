@@ -2,7 +2,7 @@
 
 > Fonte: [`web/routes/web.php`](../web/routes/web.php), [`web/routes/api.php`](../web/routes/api.php), [`web/routes/console.php`](../web/routes/console.php) e [`web/bootstrap/app.php`](../web/bootstrap/app.php). Rotas do app mobile em detalhe: [MOBILE_INTEGRATIONS.md](MOBILE_INTEGRATIONS.md).
 
-**Totais**: 71 rotas web + 33 rotas de API + `/up` (health check do Laravel) = **105 rotas HTTP**, mais 1 tarefa agendada.
+**Totais**: 72 rotas web + 33 rotas de API + `/up` (health check do Laravel) = **106 rotas HTTP**, mais 1 tarefa agendada.
 
 ## 1. Middlewares (aliases)
 
@@ -28,6 +28,7 @@ Legenda de acesso: **P** público · **S** qualquer usuário logado · **B** log
 |---|---|---|---|---|
 | GET | `/` | `HomeController@index` | P | Página inicial (logado → `/accountability`) |
 | GET | `/app-logo` | `SettingsController@appLogo` | P | Logo configurado (ou padrão) |
+| GET | `/download/android` | `HomeController@downloadAndroid` | P | Baixa o APK de `storage/app/downloads/prestacao-contas.apk` (404 se não existir) |
 | GET | `/login` | `AuthController@login` | P | Formulário; lista "Login Rápido" se `QUICK_LOGIN=true` |
 | POST | `/login` | `AuthController@attemptLogin` | P + throttle | Autentica e grava a sessão; dev → `/logs`, outros → `/accountability` |
 | POST | `/logout` | `AuthController@logout` | P | Invalida a sessão |

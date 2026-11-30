@@ -42,14 +42,14 @@ npm install
 npm start
 ```
 
-O app usa uma URL de API **fixa no código** (`DEFAULT_API_URL` em `mobile/src/api.ts`); ver [MOBILE_BUILD.md §4](MOBILE_BUILD.md#4-configuração-de-ambiente-desenvolvimento-x-produção).
+O app usa a URL de API definida em `EXPO_PUBLIC_API_URL` no build (padrão `https://prestacao.sidelabs.com.br`, em `mobile/src/api.ts`); ver [MOBILE_BUILD.md §4](MOBILE_BUILD.md#4-configuração-de-ambiente-desenvolvimento-x-produção).
 
 ## Índice
 
 | Documento | Conteúdo |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Componentes, decisões, camadas, implantação, números |
-| [ROUTES.md](ROUTES.md) | As 105 rotas (web e API), middlewares, agendamentos e comandos |
+| [ROUTES.md](ROUTES.md) | As 106 rotas (web e API), middlewares, agendamentos e comandos |
 | [FRONTEND.md](FRONTEND.md) | Telas do portal web, navegação, AJAX |
 | [BACKEND.md](BACKEND.md) | Stack, controllers, services, autenticação, testes |
 | [DATABASE.md](DATABASE.md) | Tabelas, diagrama ER, arquivos em disco, seeders |

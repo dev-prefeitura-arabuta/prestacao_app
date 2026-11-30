@@ -14,6 +14,7 @@ $oldCode          = preg_replace('/\D/', '', (string) old('code', ''));
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @include('partials.pwa')
     <title>Redefinir Senha - Etapa <?= esc((string) $currentStep) ?> - <?= esc($appName) ?></title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }

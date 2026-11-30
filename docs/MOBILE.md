@@ -166,8 +166,8 @@ Resumo (detalhes e prioridades em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md)):
 
 Não há `.env`, `app.config.js`, `EXPO_PUBLIC_*` nem `eas.json`. A URL do servidor é definida em código:
 
-- `DEFAULT_API_URL` em [`src/api.ts`](../mobile/src/api.ts) aponta para um IP fixo da rede local, porta 8000, HTTP.
+- `DEFAULT_API_URL` em [`src/api.ts`](../mobile/src/api.ts) vem de `EXPO_PUBLIC_API_URL` (no `eas.json`), com padrão `https://prestacao.sidelabs.com.br`.
 - `getApiUrl()` lê `@prestacao_api_url`, mas **substitui pelo padrão** se o valor salvo for vazio ou um de vários endereços antigos (inclusive `localhost`, `10.0.2.2` e uma URL HTTPS de produção).
 - Não existe campo na interface para alterar a URL (o [`README.md`](../README.md) da raiz ainda diz que ela é informada na tela de login).
 
-Na prática, mudar de servidor exige editar `DEFAULT_API_URL` (e a lista de substituição) e gerar um novo build. Ver [MOBILE_BUILD.md](MOBILE_BUILD.md).
+Na prática, mudar de servidor exige mudar `EXPO_PUBLIC_API_URL` (e conferir a lista de substituição em `getApiUrl()`) e gerar um novo build. Ver [MOBILE_BUILD.md](MOBILE_BUILD.md).

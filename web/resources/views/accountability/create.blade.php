@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @include('partials.pwa')
     <title><?= ! empty($isEdit) ? 'Editar Prestação de Contas' : 'Nova Prestação de Contas' ?> - Sistema de Prestação</title>
     <style>
         * {
