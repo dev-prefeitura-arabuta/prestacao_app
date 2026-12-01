@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountabilityController;
 use App\Http\Controllers\AnnualHistoryController;
 use App\Http\Controllers\AuditHistoryController;
+use App\Http\Controllers\ChecklistItemController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LogsController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SphereController;
 use App\Http\Controllers\UsersController;
 use Illuminate\Support\Facades\Route;
 
@@ -35,7 +37,11 @@ Route::post('reset-password', [AuthController::class, 'resetPassword'])->middlew
 Route::middleware(['auth.session'])->group(function () {
     // Área de negócio (prestações, avaliação, históricos). A conta de desenvolvedor não usa
     // e é levada aos Logs do Sistema.
-    Route::middleware('business')->group(function () {
+    // 'readonly': o Visualizador navega por tudo, mas não grava nada.
+    Route::middleware(['business', 'readonly'])->group(function () {
+        // Seletor Estadual/Federal da sidebar
+        Route::post('sphere', [SphereController::class, 'switch']);
+
         Route::get('accountability', [AccountabilityController::class, 'index']);
         Route::get('accountability/create', [AccountabilityController::class, 'create']);
         Route::post('accountability', [AccountabilityController::class, 'store']);
@@ -64,7 +70,8 @@ Route::middleware(['auth.session'])->group(function () {
         Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
         Route::post('notifications/{id}/read', [NotificationController::class, 'markRead'])->whereNumber('id');
 
-        Route::middleware('admin')->group(function () {
+        // Administrador e Visualizador (as gravações daqui só o administrador faz: ver 'readonly')
+        Route::middleware('admin:viewer')->group(function () {
             // Histórico Anual (índice de anos + subpáginas automáticas por ano)
             Route::get('historico-anual', [AnnualHistoryController::class, 'index']);
             Route::get('historico-anual/{year}', [AnnualHistoryController::class, 'showYear'])->whereNumber('year');
@@ -86,6 +93,12 @@ Route::middleware(['auth.session'])->group(function () {
 
     // Somente administradores (inclui a conta de desenvolvedor)
     Route::middleware('admin')->group(function () {
+        // Itens do checklist por esfera (Estadual/Federal)
+        Route::get('checklist-items', [ChecklistItemController::class, 'index']);
+        Route::post('checklist-items', [ChecklistItemController::class, 'store']);
+        Route::post('checklist-items/{id}/update', [ChecklistItemController::class, 'update'])->whereNumber('id');
+        Route::post('checklist-items/{id}/delete', [ChecklistItemController::class, 'delete'])->whereNumber('id');
+
         // Usuários e Permissões
         Route::get('users', [UsersController::class, 'index']);
         Route::get('users/create', [UsersController::class, 'create']);

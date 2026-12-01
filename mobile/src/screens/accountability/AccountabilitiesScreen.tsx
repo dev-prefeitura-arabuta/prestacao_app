@@ -16,6 +16,7 @@ import { NewAccountabilityModal } from './NewAccountabilityModal';
 export function AccountabilitiesScreen({
   token,
   isAdmin,
+  readOnly = false,
   userId,
   uploads,
   wa,
@@ -24,6 +25,8 @@ export function AccountabilitiesScreen({
 }: {
   token: string;
   isAdmin: boolean;
+  /** Visualizador: sem o botão "Novo" nem a fila de cobranças. */
+  readOnly?: boolean;
   userId: number;
   uploads: UploadQueueState;
   wa: WaQueueState;
@@ -61,10 +64,12 @@ export function AccountabilitiesScreen({
               {offlineBanner}
               <View style={styles.listActionHeader}>
                 <Text style={[styles.menuSectionLabel, { marginBottom: 0 }]}>PRESTAÇÕES EM ABERTO ({data.length})</Text>
-                <TouchableOpacity style={styles.newAccBtn} onPress={() => setNewModalOpen(true)}>
-                  <FontAwesome5 name="plus" size={12} color="#ffffff" />
-                  <Text style={styles.newAccBtnText}>Novo</Text>
-                </TouchableOpacity>
+                {!readOnly && (
+                  <TouchableOpacity style={styles.newAccBtn} onPress={() => setNewModalOpen(true)}>
+                    <FontAwesome5 name="plus" size={12} color="#ffffff" />
+                    <Text style={styles.newAccBtnText}>Novo</Text>
+                  </TouchableOpacity>
+                )}
               </View>
               <WaQueueBanner
                 wa={wa}
@@ -107,7 +112,7 @@ export function AccountabilitiesScreen({
         )}
       />
 
-      {isAdmin && (
+      {isAdmin && !readOnly && (
         <NewAccountabilityModal
           visible={newModalOpen}
           onClose={() => setNewModalOpen(false)}

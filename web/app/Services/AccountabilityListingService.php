@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityItemStatus;
@@ -30,28 +31,30 @@ class AccountabilityListingService
      *     rejected_count: int
      * }>
      */
-    public function activeFor(Actor $actor): array
+    public function activeFor(Actor $actor, Sphere $sphere): array
     {
-        $allowedItems = $actor->allowedItems();
+        $allowedItems = $actor->allowedItems($sphere);
+        $accs         = Accountability::ofSphere($sphere)->orderBy('id', 'desc')->get()->toArray();
+        $accIds       = array_map(static fn (array $a) => (int) $a['id'], $accs);
 
         $attsByAccItem = [];
         $attCounts     = [];
-        foreach (AccountabilityAttachment::select('accountability_id', 'item_number')->get() as $att) {
+        foreach (AccountabilityAttachment::select('accountability_id', 'item_number')->whereIn('accountability_id', $accIds)->get() as $att) {
             $accId   = (int) $att->accountability_id;
             $itemNum = (int) $att->item_number;
-            if ($actor->canAccessItem($itemNum)) {
+            if ($actor->canAccessItem($itemNum, $sphere)) {
                 $attCounts[$accId]                = ($attCounts[$accId] ?? 0) + 1;
                 $attsByAccItem[$accId][$itemNum] = ($attsByAccItem[$accId][$itemNum] ?? 0) + 1;
             }
         }
 
         $statusByAcc = [];
-        foreach (AccountabilityItemStatus::select('accountability_id', 'item_number', 'status')->get() as $row) {
+        foreach (AccountabilityItemStatus::select('accountability_id', 'item_number', 'status')->whereIn('accountability_id', $accIds)->get() as $row) {
             $statusByAcc[(int) $row->accountability_id][(int) $row->item_number] = (string) $row->status;
         }
 
         $result = [];
-        foreach (Accountability::orderBy('id', 'desc')->get()->toArray() as $acc) {
+        foreach ($accs as $acc) {
             $accId    = (int) $acc['id'];
             $statuses = $statusByAcc[$accId] ?? [];
 

@@ -428,10 +428,9 @@
     <?php
     $totalUsers    = count($users);
     $totalAdmins   = count(array_filter($users, static fn($u) => ($u['role'] ?? 'user') === 'admin'));
-    $totalCommon   = $totalUsers - $totalAdmins;
+    $totalViewers  = count(array_filter($users, static fn($u) => ($u['role'] ?? 'user') === 'viewer'));
+    $totalCommon   = $totalUsers - $totalAdmins - $totalViewers;
     $currentUserId = (int) session('user_id');
-    $shortItems    = \App\Models\Accountability::getShortItems();
-    $fullItems     = \App\Models\Accountability::getItems();
     ?>
 
     <div class="app-layout">
@@ -521,7 +520,7 @@
                                             <td><?= $uWhatsapp !== '' ? esc($uWhatsapp) : '<span style="color:#94a3b8;">—</span>' ?></td>
                                             <td>
                                                 <span class="badge <?= $uRole === 'admin' ? 'badge-admin' : 'badge-user' ?>">
-                                                    <?= $uRole === 'admin' ? 'Administrador' : 'Usuário' ?>
+                                                    <?= esc(\App\Support\Role::label($uRole)) ?>
                                                 </span>
                                                 <?php if ($uid === (int) ($primaryAdminId ?? 0)): ?>
                                                     <span class="badge badge-admin" title="Sempre administrador; não pode ser excluído" style="margin-left:0.25rem;">

@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\Role;
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityItemStatus;
@@ -25,14 +27,14 @@ class PendingByUserService
      *     items: array<int, array<string, mixed>>
      * }>
      */
-    public function build(): array
+    public function build(Sphere $sphere): array
     {
-        $allItems = Accountability::getItems();
+        $allItems = Accountability::getItems($sphere);
         $today    = strtotime(date('Y-m-d'));
 
         // Prestações em andamento
         $accs = [];
-        foreach (Accountability::where(fn ($q) => $q->whereNull('is_paused')->orWhere('is_paused', false))->get() as $acc) {
+        foreach (Accountability::ofSphere($sphere)->where(fn ($q) => $q->whereNull('is_paused')->orWhere('is_paused', false))->get() as $acc) {
             $arr      = $acc->toArray();
             $statuses = AccountabilityItemStatus::where('accountability_id', (int) $acc->id)
                 ->pluck('status', 'item_number')
@@ -61,8 +63,8 @@ class PendingByUserService
         }
 
         $result = [];
-        foreach (User::where('role', '!=', 'admin')->orderBy('name')->get() as $user) {
-            $perms = UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id);
+        foreach (User::where('role', Role::USER)->orderBy('name')->get() as $user) {
+            $perms = UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id, $sphere);
             if (empty($perms)) {
                 continue;
             }

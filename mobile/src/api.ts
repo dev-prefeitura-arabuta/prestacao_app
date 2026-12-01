@@ -55,12 +55,23 @@ async function readJson(res: Response, fallbackMsg: string): Promise<any> {
   }
 }
 
+/** admin = gerencia tudo; user = anexa e envia; viewer = Visualizador (somente leitura). */
+export type UserRole = 'admin' | 'user' | 'viewer';
+
+export const ROLE_LABEL: Record<string, string> = {
+  admin: 'Administrador',
+  user: 'Usuário Padrão',
+  viewer: 'Visualizador',
+};
+
 export interface MobileUser {
   id: number;
   name: string;
   email: string;
   whatsapp: string;
   role: string;
+  /** Visualizador: vê tudo como o administrador, sem poder alterar nada. */
+  read_only?: boolean;
   /** Conta de desenvolvedor: no app só acessa o próprio perfil. */
   is_developer?: boolean;
   avatar_url?: string | null;
@@ -718,7 +729,7 @@ export interface EditableUserDetail {
   name: string;
   email: string;
   whatsapp: string;
-  role: 'admin' | 'user';
+  role: UserRole;
   /** Administrador principal: sempre administrador (o servidor recusa a troca de perfil). */
   is_primary_admin?: boolean;
   allowed_items: number[];
@@ -744,7 +755,7 @@ export async function apiUpdateUser(
     name: string;
     email: string;
     whatsapp: string;
-    role: 'admin' | 'user';
+    role: UserRole;
     password?: string;
     allowed_items: number[];
   }

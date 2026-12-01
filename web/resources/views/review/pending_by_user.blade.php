@@ -159,6 +159,7 @@
                         </summary>
 
                         <div class="pp-body">
+                            <?php if (! \App\Support\Role::sessionIsReadOnly()): /* Visualizador não faz cobranças */ ?>
                             <div class="pp-actions">
                                 <?php if (! empty($row['wa_url'])): ?>
                                     <a class="btn btn-wa" href="<?= esc($row['wa_url']) ?>" target="_blank" rel="noopener">Cobrar tudo no WhatsApp</a>
@@ -166,6 +167,7 @@
                                     <span class="btn btn-disabled" title="Cadastre o WhatsApp do usuário em Usuários e Permissões">Sem WhatsApp cadastrado</span>
                                 <?php endif; ?>
                             </div>
+                            <?php endif; ?>
 
                             <?php foreach ($groups as $gid => $g): ?>
                                 <div class="pp-group">

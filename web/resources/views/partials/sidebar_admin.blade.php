@@ -1,12 +1,16 @@
 <?php
 $currentUri  = uri_string();
-$role        = $userRole ?? session('user_role') ?? session('role') ?? 'user';
-$isAdmin     = ($role === 'admin');
+$realRole    = \App\Support\Role::fromSession();
+// $isAdmin: telas de consulta das prestações (administrador e Visualizador).
+// $isFullAdmin: cadastros e configurações (somente administrador).
+$isAdmin     = \App\Support\Role::seesAll($realRole);
+$isFullAdmin = $realRole === \App\Support\Role::ADMIN;
 $isDeveloper = (bool) session('is_developer');
 $genSettings = \App\Models\GeneralSettings::getSettings();
 $appName     = $genSettings['app_name'] ?? 'Sistema Patrimonial';
 $hasAppLogo  = ! empty($genSettings['app_logo']);
 $appLogoUrl  = $hasAppLogo ? site_url('app-logo') . '?v=' . md5((string) $genSettings['app_logo']) : null;
+$activeSphere = \App\Support\ActiveSphere::current();
 $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $appName) ?: 'SP', 0, 2));
 ?>
 <style>
@@ -124,6 +128,56 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
 
     .admin-sidebar.collapsed .sidebar-nav {
         padding: 0 0.6rem;
+    }
+
+    .sphere-switch {
+        display: flex;
+        gap: 4px;
+        margin: 0.25rem 1rem 0.75rem;
+        padding: 4px;
+        border-radius: 10px;
+        background: rgba(148, 163, 184, 0.18);
+    }
+
+    .sphere-switch form {
+        flex: 1;
+        margin: 0;
+    }
+
+    .sphere-switch button {
+        width: 100%;
+        padding: 0.45rem 0.25rem;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: inherit;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        opacity: 0.75;
+    }
+
+    .sphere-switch button.active {
+        background: #dd4814;
+        color: #ffffff;
+        opacity: 1;
+    }
+
+    .sphere-switch .sphere-abbr {
+        display: none;
+    }
+
+    .admin-sidebar.collapsed .sphere-switch {
+        flex-direction: column;
+        margin: 0.25rem 0.5rem 0.75rem;
+    }
+
+    .admin-sidebar.collapsed .sphere-switch .sphere-full {
+        display: none;
+    }
+
+    .admin-sidebar.collapsed .sphere-switch .sphere-abbr {
+        display: inline;
     }
 
     .sidebar-link {
@@ -360,10 +414,28 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
         <div class="sidebar-logo">
             <div class="sidebar-logo-text">
                 <div class="sidebar-brand"><?= esc($appName) ?></div>
-                <span class="role-badge"><?= $isDeveloper ? 'Desenvolvedor' : ($isAdmin ? 'Administrador' : 'Usuário') ?></span>
+                <span class="role-badge"><?= $isDeveloper ? 'Desenvolvedor' : esc(\App\Support\Role::label($realRole)) ?></span>
             </div>
         </div>
     </div>
+
+    <?php if (! $isDeveloper): ?>
+        <div class="sidebar-section-label"><span>Prestações</span></div>
+        <div class="sphere-switch" role="group" aria-label="Esfera das prestações">
+            <?php foreach (\App\Enums\Sphere::cases() as $sbSphere): ?>
+                <form method="post" action="<?= site_url('sphere') ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="sphere" value="<?= esc($sbSphere->value) ?>">
+                    <button type="submit" class="<?= $sbSphere === $activeSphere ? 'active' : '' ?>"
+                            title="Prestações <?= esc($sbSphere->label()) ?>s"
+                            aria-pressed="<?= $sbSphere === $activeSphere ? 'true' : 'false' ?>">
+                        <span class="sphere-full"><?= esc($sbSphere->label()) ?></span>
+                        <span class="sphere-abbr"><?= esc(mb_substr($sbSphere->label(), 0, 1)) ?></span>
+                    </button>
+                </form>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
 
     <div class="sidebar-section-label"><span><?= $isDeveloper ? 'Desenvolvedor' : 'Menu Principal' ?></span></div>
     <nav class="sidebar-nav">
@@ -383,11 +455,11 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
                 <line x1="16" y1="13" x2="8" y2="13"></line>
                 <line x1="16" y1="17" x2="8" y2="17"></line>
             </svg>
-            <span>Prestações de Contas</span>
+            <span>Prestações <?= esc($activeSphere->label()) ?>s</span>
         </a>
 
         <?php if ($isAdmin): ?>
-            <?php $sidebarReviewCount = count(app(\App\Services\ItemReviewService::class)->reviewQueue()); ?>
+            <?php $sidebarReviewCount = count(app(\App\Services\ItemReviewService::class)->reviewQueue($activeSphere)); ?>
             <a href="<?= site_url('review') ?>" title="Itens aguardando avaliação" class="sidebar-link <?= str_starts_with($currentUri, 'review') ? 'active' : '' ?>">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
@@ -410,7 +482,7 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
             </a>
 
             <?php
-            $sidebarAnnualYears = \App\Http\Controllers\AnnualHistoryController::getAvailableYearsWithCounts();
+            $sidebarAnnualYears = \App\Http\Controllers\AnnualHistoryController::getAvailableYearsWithCounts($activeSphere);
             $isAnnualActive     = str_starts_with($currentUri, 'historico-anual');
             ?>
             <button type="button" id="annualHistoryToggleBtn" title="Histórico Anual" class="sidebar-link sidebar-accordion-btn <?= $isAnnualActive ? 'active open' : '' ?>" aria-expanded="<?= $isAnnualActive ? 'true' : 'false' ?>">
@@ -449,7 +521,7 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
         <?php endif; /* fim da área de negócio */ ?>
     </nav>
 
-    <?php if ($isAdmin): ?>
+    <?php if ($isFullAdmin): ?>
         <div class="sidebar-section-label"><span>Administração</span></div>
         <nav class="sidebar-nav">
             <a href="<?= site_url('users') ?>" title="Usuários e Permissões" class="sidebar-link <?= str_starts_with($currentUri, 'users') ? 'active' : '' ?>">
@@ -460,6 +532,14 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
                     <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                 </svg>
                 <span>Usuários e Permissões</span>
+            </a>
+
+            <a href="<?= site_url('checklist-items') ?>" title="Itens do Checklist" class="sidebar-link <?= str_starts_with($currentUri, 'checklist-items') ? 'active' : '' ?>">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 11 12 14 22 4"></polyline>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                </svg>
+                <span>Itens do Checklist</span>
             </a>
         </nav>
     <?php endif; ?>
@@ -473,7 +553,7 @@ $appInitials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $ap
             <span>Perfil</span>
         </a>
 
-        <?php if ($isAdmin): ?>
+        <?php if ($isFullAdmin): ?>
             <a href="<?= site_url('settings') ?>" title="Configurações" class="sidebar-link <?= str_starts_with($currentUri, 'settings') ? 'active' : '' ?>">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="3"></circle>

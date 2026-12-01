@@ -66,7 +66,7 @@ export function UsersScreen({ token, onBack }: { token: string; onBack: () => vo
               <Text style={styles.yearTitle}>{item.name}</Text>
               <View style={[styles.badge, { backgroundColor: isAdm ? COLORS.orangeSoft : COLORS.bgSoft }]}>
                 <Text style={[styles.badgeText, { color: isAdm ? COLORS.orangeText : COLORS.muted }]}>
-                  {isAdm ? 'Admin' : 'Usuário'}
+                  {isAdm ? 'Admin' : item.role === 'viewer' ? 'Visualizador' : 'Usuário'}
                 </Text>
               </View>
             </View>

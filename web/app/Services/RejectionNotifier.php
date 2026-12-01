@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Role;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\User;
@@ -31,9 +32,9 @@ class RejectionNotifier
             ->distinct()
             ->pluck('user_id');
 
-        $users = User::whereIn('id', $uploaderIds)->where('role', '!=', 'admin')->get();
+        $users = User::whereIn('id', $uploaderIds)->where('role', Role::USER)->get();
 
-        $itemLabel = rtrim((string) (Accountability::getItems()[$itemNumber] ?? "Item {$itemNumber}"), ';.');
+        $itemLabel = rtrim((string) (Accountability::getItems($acc->sphere)[$itemNumber] ?? "Item {$itemNumber}"), ';.');
         $numPad    = str_pad((string) $itemNumber, 2, '0', STR_PAD_LEFT);
         $title     = (string) ($acc->title ?: "Prestação #{$acc->id}");
 

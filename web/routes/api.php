@@ -22,7 +22,8 @@ Route::prefix('mobile')->group(function () {
     });
 
     // Área de negócio (a conta de desenvolvedor usa só o painel web)
-    Route::middleware(['auth.mobile', 'mobile.business'])->group(function () {
+    // 'readonly': o Visualizador consulta tudo, mas não grava nada.
+    Route::middleware(['auth.mobile', 'mobile.business', 'readonly'])->group(function () {
         Route::get('accountabilities', [MobileApiController::class, 'accountabilities']);
         Route::get('accountabilities/{id}', [MobileApiController::class, 'showAccountability'])->whereNumber('id');
         Route::post('accountabilities/{id}/upload/{itemNumber}', [MobileApiController::class, 'uploadAttachment'])
@@ -37,6 +38,18 @@ Route::prefix('mobile')->group(function () {
             ->whereNumber('attachmentId');
     });
 
+    // Administrador e Visualizador: consultas e notificações
+    Route::middleware(['auth.mobile:staff', 'mobile.business', 'readonly'])->group(function () {
+        Route::get('review-queue', [MobileApiController::class, 'reviewQueue']);
+        Route::get('pending-by-user', [MobileApiController::class, 'pendingByUser']);
+        Route::get('annual-history', [MobileApiController::class, 'annualHistory']);
+        Route::get('audit-history', [MobileApiController::class, 'auditHistory']);
+        Route::get('notifications', [MobileApiController::class, 'notifications']);
+        Route::post('notifications/toggle', [MobileApiController::class, 'toggleNotifications']);
+        Route::post('notifications/read-all', [MobileApiController::class, 'markAllNotificationsRead']);
+        Route::post('notifications/{id}/read', [MobileApiController::class, 'markNotificationRead'])->whereNumber('id');
+    });
+
     // Somente administradores
     Route::middleware(['auth.mobile:admin', 'mobile.business'])->group(function () {
         Route::post('accountabilities', [MobileApiController::class, 'createAccountability']);
@@ -47,17 +60,9 @@ Route::prefix('mobile')->group(function () {
             ->whereNumber('itemNumber');
         Route::post('accountabilities/{id}/confirm-sent', [MobileApiController::class, 'confirmAllSent'])
             ->whereNumber('id');
-        Route::get('review-queue', [MobileApiController::class, 'reviewQueue']);
-        Route::get('pending-by-user', [MobileApiController::class, 'pendingByUser']);
-        Route::get('annual-history', [MobileApiController::class, 'annualHistory']);
-        Route::get('audit-history', [MobileApiController::class, 'auditHistory']);
         Route::get('users', [MobileApiController::class, 'usersList']);
         Route::get('users/{id}', [MobileApiController::class, 'showUser'])->whereNumber('id');
         Route::post('users/{id}', [MobileApiController::class, 'updateUser'])->whereNumber('id');
         Route::get('settings-summary', [MobileApiController::class, 'settingsSummary']);
-        Route::get('notifications', [MobileApiController::class, 'notifications']);
-        Route::post('notifications/toggle', [MobileApiController::class, 'toggleNotifications']);
-        Route::post('notifications/read-all', [MobileApiController::class, 'markAllNotificationsRead']);
-        Route::post('notifications/{id}/read', [MobileApiController::class, 'markNotificationRead'])->whereNumber('id');
     });
 });

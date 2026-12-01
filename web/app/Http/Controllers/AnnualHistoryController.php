@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
+use App\Enums\Sphere;
 use App\Models\Accountability;
+use App\Support\ActiveSphere;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityItemStatus;
 use App\Models\AccountabilitySpreadsheetEntry;
@@ -31,11 +34,11 @@ class AnnualHistoryController extends Controller
      *
      * @return array<int, int> Mapa [ano => quantidade_de_prestacoes]
      */
-    public static function getAvailableYearsWithCounts(): array
+    public static function getAvailableYearsWithCounts(Sphere $sphere): array
     {
         $counts = [];
         try {
-            $rows        = Accountability::select('id', 'status', 'enabled_items', 'created_at', 'deadline')->get()->toArray();
+            $rows        = Accountability::ofSphere($sphere)->select('id', 'sphere', 'status', 'enabled_items', 'created_at', 'deadline')->get()->toArray();
             $statusByAcc = [];
             foreach (AccountabilityItemStatus::all() as $st) {
                 $statusByAcc[(int) $st->accountability_id][(int) $st->item_number] = (string) $st->status;
@@ -80,10 +83,11 @@ class AnnualHistoryController extends Controller
 
     private function renderAnnualView(?int $selectedYear)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::effectiveFromSession();
         $allAccs = [];
         try {
-            $allAccs = Accountability::orderBy('created_at', 'desc')
+            $allAccs = Accountability::ofSphere(ActiveSphere::current())
+                ->orderBy('created_at', 'desc')
                 ->orderBy('id', 'desc')
                 ->get()
                 ->toArray();

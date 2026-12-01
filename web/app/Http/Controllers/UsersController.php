@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\User;
 use App\Models\UserAccountabilityPermission;
@@ -23,10 +25,8 @@ class UsersController extends Controller
 
         try {
             $users    = User::visibleTo($this->viewerIsDeveloper())->orderBy('id', 'asc')->get()->toArray();
-            $allPerms = UserAccountabilityPermission::orderBy('item_number', 'asc')->get()->toArray();
-            foreach ($allPerms as $p) {
-                $uid                     = (int) $p['user_id'];
-                $userPermissions[$uid][] = (int) $p['item_number'];
+            foreach (UserAccountabilityPermission::orderBy('item_number', 'asc')->get(['user_id', 'sphere', 'item_number']) as $p) {
+                $userPermissions[(int) $p->user_id][(string) $p->sphere][] = (int) $p->item_number;
             }
         } catch (Throwable) {
             $users = [];
@@ -52,7 +52,7 @@ class UsersController extends Controller
             'userRole'            => session('user_role') ?? 'admin',
             'isEdit'              => false,
             'user'                => null,
-            'accountabilityItems' => Accountability::getItems(),
+            'catalogs'            => $this->catalogs(),
             'allowedItems'        => [],
         ]);
     }
@@ -64,7 +64,7 @@ class UsersController extends Controller
             'email'    => 'required|email|max:100|unique:users,email',
             'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
             'password' => 'required|min:6',
-            'role'     => 'required|in:admin,user',
+            'role'     => 'required|in:admin,user,viewer',
         ], [
             'name.required'     => 'O nome é obrigatório.',
             'name.min'          => 'O nome deve ter pelo menos 3 caracteres.',
@@ -94,7 +94,7 @@ class UsersController extends Controller
             ]);
 
             $allowedItems = (array) ($request->input('allowed_items') ?? []);
-            UserAccountabilityPermission::syncUserPermissions((int) $user->id, $allowedItems);
+            UserAccountabilityPermission::syncFromInput((int) $user->id, $allowedItems);
 
             return redirect('/users')->with('success', 'Usuário e permissões de anexos cadastrados com sucesso!');
         } catch (Throwable $e) {
@@ -109,7 +109,7 @@ class UsersController extends Controller
             if ($user === null) {
                 return redirect('/users')->with('error', 'Usuário não encontrado.');
             }
-            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($id);
+            $allowedItems = UserAccountabilityPermission::getAllowedItemsBySphere($id);
         } catch (Throwable) {
             return redirect('/users')->with('error', 'Não foi possível carregar o usuário no banco de dados.');
         }
@@ -121,7 +121,7 @@ class UsersController extends Controller
             'userRole'            => session('user_role') ?? 'admin',
             'isEdit'              => true,
             'user'                => $user->toArray(),
-            'accountabilityItems' => Accountability::getItems(),
+            'catalogs'            => $this->catalogs(),
             'allowedItems'        => $allowedItems,
             'isPrimaryAdmin'      => $user->isPrimaryAdmin(),
         ]);
@@ -133,7 +133,7 @@ class UsersController extends Controller
             'name'     => 'required|min:3|max:100',
             'email'    => "required|email|max:100|unique:users,email,{$id}",
             'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
-            'role'     => 'required|in:admin,user',
+            'role'     => 'required|in:admin,user,viewer',
             'password' => 'nullable|min:6',
         ], [
             'name.required'  => 'O nome é obrigatório.',
@@ -182,7 +182,7 @@ class UsersController extends Controller
             $user->update($data);
 
             $allowedItems = (array) ($request->input('allowed_items') ?? []);
-            UserAccountabilityPermission::syncUserPermissions($id, $allowedItems);
+            UserAccountabilityPermission::syncFromInput($id, $allowedItems);
 
             if ((int) session('user_id') === $id) {
                 session([
@@ -228,7 +228,7 @@ class UsersController extends Controller
     public function updateRole(Request $request, int $id)
     {
         $newRole = (string) $request->input('role');
-        if (! in_array($newRole, ['admin', 'user'], true)) {
+        if (! in_array($newRole, Role::ALL, true)) {
             return back()->with('error', 'Permissão inválida.');
         }
 
@@ -252,6 +252,21 @@ class UsersController extends Controller
         } catch (Throwable) {
             return back()->with('error', 'Não foi possível atualizar a permissão no banco de dados.');
         }
+    }
+
+    /**
+     * Checklist de cada esfera para os blocos de permissão do formulário.
+     *
+     * @return array<string, array<int, string>> [esfera => [item_number => título]]
+     */
+    private function catalogs(): array
+    {
+        $catalogs = [];
+        foreach (Sphere::cases() as $sphere) {
+            $catalogs[$sphere->value] = Accountability::getItems($sphere);
+        }
+
+        return $catalogs;
     }
 
     private function viewerIsDeveloper(): bool

@@ -19,6 +19,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
             'developer'    => \App\Http\Middleware\EnsureDeveloper::class,
             'business'     => \App\Http\Middleware\EnsureNotDeveloper::class,
             'mobile.business' => \App\Http\Middleware\MobileBusinessAccess::class,
+            'readonly'     => \App\Http\Middleware\EnsureReadOnlyAllowed::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

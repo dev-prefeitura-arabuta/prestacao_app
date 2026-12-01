@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
 use App\Exceptions\ActionException;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
@@ -20,6 +21,7 @@ use App\Services\ExtractiveAssistantService;
 use App\Services\ItemReviewService;
 use App\Services\OllamaService;
 use App\Services\SmtpMailService;
+use App\Support\ActiveSphere;
 use App\Support\Actor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -39,10 +41,12 @@ class AccountabilityController extends Controller
         $rejectedCounts      = [];
         $allowedItems        = [];
 
-        try {
-            $allowedItems = $actor->allowedItems();
+        $sphere = ActiveSphere::current();
 
-            foreach ($listing->activeFor($actor) as $row) {
+        try {
+            $allowedItems = $actor->allowedItems($sphere);
+
+            foreach ($listing->activeFor($actor, $sphere) as $row) {
                 $accId = (int) $row['accountability']['id'];
 
                 $list[]                      = $row['accountability'];
@@ -68,7 +72,7 @@ class AccountabilityController extends Controller
             'attachmentCounts'    => $attachmentCounts,
             'filledItemsCounts'   => $filledItemsCounts,
             'progressPercentages' => $progressPercentages,
-            'totalItemsCount'     => count(Accountability::getItems()),
+            'totalItemsCount'     => count(Accountability::getItems($sphere)),
             'totalItemsPerAcc'    => $totalItemsPerAcc,
             'allowedItems'        => $allowedItems,
             'rejectedCounts'      => $rejectedCounts,
@@ -77,10 +81,16 @@ class AccountabilityController extends Controller
 
     public function create()
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem criar novas prestações de contas.');
+        }
+
+        $sphere = ActiveSphere::current();
+        $items  = Accountability::getItems($sphere);
+        if ($items === []) {
+            return redirect('/checklist-items')->with('error', "Cadastre os itens do checklist {$sphere->label()} antes de criar uma prestação.");
         }
 
         return view('accountability.create', [
@@ -88,13 +98,14 @@ class AccountabilityController extends Controller
             'username'            => session('username'),
             'userEmail'           => session('user_email'),
             'userRole'            => $role,
-            'accountabilityItems' => Accountability::getItems(),
+            'accountabilityItems' => $items,
+            'sphere'              => $sphere,
         ]);
     }
 
     public function store(Request $request)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem criar novas prestações de contas.');
@@ -116,15 +127,8 @@ class AccountabilityController extends Controller
             return back()->withInput()->with('errors_list', $validator->errors()->all());
         }
 
-        $rawEnabledItems = (array) ($request->input('enabled_items') ?? []);
-        $enabledItems    = [];
-        foreach ($rawEnabledItems as $num) {
-            $n = (int) $num;
-            if ($n >= 1 && $n <= 24) {
-                $enabledItems[$n] = $n;
-            }
-        }
-        $enabledItems = array_values($enabledItems);
+        $sphere       = ActiveSphere::current();
+        $enabledItems = Accountability::sanitizeEnabledItems((array) ($request->input('enabled_items') ?? []), $sphere);
 
         if (empty($enabledItems)) {
             return back()->withInput()->with('error', 'Selecione pelo menos um item de anexo para esta prestação de contas.');
@@ -134,6 +138,7 @@ class AccountabilityController extends Controller
             $deadline = trim((string) $request->input('deadline'));
 
             $acc = Accountability::create([
+                'sphere'        => $sphere->value,
                 'title'         => trim((string) $request->input('title')),
                 'description'   => trim((string) $request->input('description')),
                 'deadline'      => $deadline !== '' ? $deadline : null,
@@ -141,7 +146,7 @@ class AccountabilityController extends Controller
                 'enabled_items' => json_encode($enabledItems),
             ]);
 
-            $this->logHistory((int) $acc->id, 'Prestação de contas criada com ' . count($enabledItems) . ' item(ns) habilitado(s)');
+            $this->logHistory((int) $acc->id, "Prestação de contas {$sphere->label()} criada com " . count($enabledItems) . ' item(ns) habilitado(s)');
 
             return redirect('/accountability/' . $acc->id)->with('success', 'Prestação de contas criada! Agora é possível indexar os anexos.');
         } catch (Throwable $e) {
@@ -151,7 +156,7 @@ class AccountabilityController extends Controller
 
     public function edit(int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem editar prestações de contas.');
@@ -173,13 +178,14 @@ class AccountabilityController extends Controller
             'isEdit'              => true,
             'accountability'      => $accountability,
             'enabledItems'        => $enabledItems,
-            'accountabilityItems' => Accountability::getItems(),
+            'accountabilityItems' => Accountability::getItems($accObj->sphere),
+            'sphere'              => $accObj->sphere,
         ]);
     }
 
     public function update(Request $request, int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem editar prestações de contas.');
@@ -206,15 +212,8 @@ class AccountabilityController extends Controller
             return back()->withInput()->with('errors_list', $validator->errors()->all());
         }
 
-        $rawEnabledItems = (array) ($request->input('enabled_items') ?? []);
-        $enabledItems    = [];
-        foreach ($rawEnabledItems as $num) {
-            $n = (int) $num;
-            if ($n >= 1 && $n <= 24) {
-                $enabledItems[$n] = $n;
-            }
-        }
-        $enabledItems = array_values($enabledItems);
+        // A esfera não muda na edição: os itens são sempre os do checklist da própria prestação.
+        $enabledItems = Accountability::sanitizeEnabledItems((array) ($request->input('enabled_items') ?? []), $acc->sphere);
 
         if (empty($enabledItems)) {
             return back()->withInput()->with('error', 'Selecione pelo menos um item de anexo para esta prestação de contas.');
@@ -241,7 +240,7 @@ class AccountabilityController extends Controller
 
     public function togglePause(int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem pausar ou reativar prestações de contas.');
@@ -270,7 +269,7 @@ class AccountabilityController extends Controller
 
     public function show(int $id)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
 
         try {
@@ -289,7 +288,7 @@ class AccountabilityController extends Controller
             if ($role === 'admin') {
                 $allowedItemNumbers = array_keys($allItems);
             } else {
-                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $accObj->sphere);
                 $allowedItemNumbers = array_values(array_intersect($userPerms, array_keys($allItems)));
             }
 
@@ -407,7 +406,7 @@ class AccountabilityController extends Controller
 
     public function sendEmail(Request $request, int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
         if ($role !== 'admin') {
             return redirect('/accountability/' . $id)
                 ->with('error', 'Apenas administradores podem enviar a prestação de contas por e-mail.');
@@ -442,7 +441,7 @@ class AccountabilityController extends Controller
             $subject = 'Prestação de Contas — ' . $title;
         }
 
-        $allItems = Accountability::getItems();
+        $allItems = Accountability::getItems(Accountability::sphereById($id));
         $rawAtts  = AccountabilityAttachment::where('accountability_id', $id)
             ->orderBy('item_number')
             ->orderBy('id')
@@ -505,16 +504,17 @@ class AccountabilityController extends Controller
 
     public function submitItem(int $id, int $itemNumber)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
-        $allItems      = Accountability::getItems();
+        $sphere        = Accountability::sphereById($id);
+        $allItems      = Accountability::getItems($sphere);
 
         if (! isset($allItems[$itemNumber])) {
             return redirect('/accountability/' . $id)->with('error', 'Item inválido.');
         }
 
         if ($role !== 'admin') {
-            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $sphere);
             if (! in_array($itemNumber, $allowedItems, true)) {
                 return redirect('/accountability/' . $id)->with('error', 'Você não tem permissão para enviar este item.');
             }
@@ -613,7 +613,7 @@ class AccountabilityController extends Controller
      */
     public function duplicate(int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem duplicar prestações de contas.');
         }
@@ -624,6 +624,7 @@ class AccountabilityController extends Controller
         }
 
         $copy = Accountability::create([
+            'sphere'        => $source->sphere->value,
             'title'         => mb_substr('Cópia de ' . $source->title, 0, 100),
             'description'   => $source->description,
             'deadline'      => null,
@@ -679,7 +680,8 @@ class AccountabilityController extends Controller
             return redirect($backUrl)->with('error', 'Nenhum arquivo válido selecionado.');
         }
 
-        return redirect($backUrl)->with('success', "{$uploadedCount} arquivo(s) anexado(s) no Item {$itemNumber}!");
+        // Sucesso: volta sem a âncora do modal, para ele não reabrir (erros acima mantêm o modal aberto)
+        return redirect('/accountability/' . $id)->with('success', "{$uploadedCount} arquivo(s) anexado(s) no Item {$itemNumber}!");
     }
 
     public function previewAttachment(int $attachmentId, AttachmentService $attachments)
@@ -729,7 +731,7 @@ class AccountabilityController extends Controller
 
     public function analyzeAttachment(int $attachmentId)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
 
         $attachment = AccountabilityAttachment::find($attachmentId);
@@ -743,7 +745,7 @@ class AccountabilityController extends Controller
 
         $itemNumber = (int) $attachment->item_number;
         if ($role !== 'admin') {
-            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, Accountability::sphereById((int) $attachment->accountability_id));
             if (! in_array($itemNumber, $allowedItems, true)) {
                 return response()->json([
                     'success'   => false,
@@ -753,7 +755,7 @@ class AccountabilityController extends Controller
             }
         }
 
-        $allItems  = Accountability::getItems();
+        $allItems  = Accountability::getItems(Accountability::sphereById((int) $attachment->accountability_id));
         $itemTitle = $allItems[$itemNumber] ?? ("Item {$itemNumber}");
         $fullPath  = storage_path('app/' . $attachment->file_path);
         $ext       = strtolower((string) ($attachment->file_ext ?? ''));
@@ -798,7 +800,7 @@ class AccountabilityController extends Controller
 
     public function report(int $id)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
 
         try {
@@ -809,12 +811,12 @@ class AccountabilityController extends Controller
             $accountability = $accObj->toArray();
 
             $enabledItems = Accountability::getEnabledItemsForAccountability($accountability);
-            $shortItems   = Accountability::getShortItems();
+            $shortItems   = Accountability::getShortItems($accObj->sphere);
 
             if ($role === 'admin') {
                 $allowedItemNumbers = array_keys($enabledItems);
             } else {
-                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $accObj->sphere);
                 $allowedItemNumbers = array_values(array_intersect($userPerms, array_keys($enabledItems)));
             }
 
@@ -896,7 +898,7 @@ class AccountabilityController extends Controller
 
     public function analyzeAll(Request $request, int $id)
     {
-        $role           = session('user_role') ?? session('role') ?? 'user';
+        $role           = Role::effectiveFromSession();
         $currentUserId  = (int) session('user_id');
         $forceReanalyze = (bool) $request->input('force');
 
@@ -909,14 +911,14 @@ class AccountabilityController extends Controller
             ], 404);
         }
 
-        $allItems = Accountability::getItems();
+        $allItems = Accountability::getItems($accObj->sphere);
         $rawAtts  = AccountabilityAttachment::where('accountability_id', $id)
             ->orderBy('item_number', 'asc')
             ->get()
             ->toArray();
 
         if ($role !== 'admin') {
-            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $accObj->sphere);
             $rawAtts      = array_values(array_filter(
                 $rawAtts,
                 static fn ($a) => in_array((int) $a['item_number'], $allowedItems, true)
@@ -986,7 +988,7 @@ class AccountabilityController extends Controller
 
     public function localAssistant(Request $request, int $id)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
 
         try {
@@ -1014,7 +1016,7 @@ class AccountabilityController extends Controller
             if ($role === 'admin') {
                 $visibleItems = $enabledItems;
             } else {
-                $userPerms    = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+                $userPerms    = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $accObj->sphere);
                 $visibleItems = [];
                 foreach ($enabledItems as $num => $label) {
                     if (in_array((int) $num, $userPerms, true)) {
@@ -1072,7 +1074,7 @@ class AccountabilityController extends Controller
 
     public function printPdf(int $id)
     {
-        $role          = session('user_role') ?? session('role') ?? 'user';
+        $role          = Role::effectiveFromSession();
         $currentUserId = (int) session('user_id');
 
         try {
@@ -1087,7 +1089,7 @@ class AccountabilityController extends Controller
             if ($role === 'admin') {
                 $allowedItemNumbers = array_keys($enabledItems);
             } else {
-                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId);
+                $userPerms          = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $accObj->sphere);
                 $allowedItemNumbers = array_values(array_intersect($userPerms, array_keys($enabledItems)));
             }
 
@@ -1137,7 +1139,7 @@ class AccountabilityController extends Controller
 
     public function delete(int $id)
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
+        $role = Role::fromSession();
 
         if ($role !== 'admin') {
             return redirect('/accountability')->with('error', 'Apenas administradores podem excluir prestações de contas.');

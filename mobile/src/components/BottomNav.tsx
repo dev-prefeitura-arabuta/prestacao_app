@@ -41,11 +41,14 @@ function NavItem({
 export function BottomNav({
   screen,
   isAdmin,
+  readOnly = false,
   onNavigate,
   onLogout,
 }: {
   screen: AppScreen;
   isAdmin: boolean;
+  /** Visualizador: sem Configurações (cadastros), vai direto ao perfil. */
+  readOnly?: boolean;
   onNavigate: (target: AppScreen) => void;
   onLogout: () => void;
 }) {
@@ -65,7 +68,7 @@ export function BottomNav({
         onPress={() => onNavigate('accountabilities')}
       />
 
-      {isAdmin ? (
+      {isAdmin && !readOnly ? (
         <NavItem icon="cog" label="Configurações" active={inSettings} onPress={() => onNavigate('settings')} />
       ) : (
         <NavItem

@@ -560,6 +560,8 @@
 <body>
     <?php
     $isAdmin      = (($userRole ?? 'user') === 'admin');
+    // Visualizador: vê como o administrador, sem botões de criar/pausar/editar/excluir
+    $canManage    = $isAdmin && ! \App\Support\Role::sessionIsReadOnly();
     $allowedCount = count($allowedItems ?? []);
     $statusLabels = [
         'aberta'     => 'Aberta',
@@ -589,7 +591,7 @@
                         <h1>Prestações de Contas</h1>
                         <p>Acompanhe as prestações de contas e indexe múltiplos anexos (ZIP, JPG, JPEG, PNG e PDF) nos campos liberados.</p>
                     </div>
-                    <?php if ($isAdmin): ?>
+                    <?php if ($canManage): ?>
                         <a href="<?= site_url('accountability/create') ?>" class="btn-primary">
                             + Nova Prestação de Contas
                         </a>
@@ -725,7 +727,7 @@
                                                         <span class="btn-open-label">Abrir prestação</span>
                                                     </a>
 
-                                                    <?php if ($isAdmin): ?>
+                                                    <?php if ($canManage): ?>
                                                         <form
                                                             action="<?= site_url('accountability/' . $accId . '/toggle-pause') ?>"
                                                             method="post">

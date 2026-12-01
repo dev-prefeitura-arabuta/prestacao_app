@@ -1475,6 +1475,9 @@
 <body>
     <?php
     $isAdmin       = (($userRole ?? 'user') === 'admin');
+    // Visualizador: vê tudo como o administrador, mas sem nenhum botão de alteração
+    $readOnly      = \App\Support\Role::sessionIsReadOnly();
+    $canManage     = $isAdmin && ! $readOnly;
     $accId         = (int) $accountability['id'];
     $currentUserId = (int) session('user_id');
     $visibleCount  = count($visibleItems ?? []);
@@ -1538,7 +1541,7 @@
                             📊 Ver Relatório IA (Valores e Notas)
                         </a>
                         */ ?>
-                        <?php if ($isAdmin): ?>
+                        <?php if ($canManage): ?>
                             <button type="button" id="openSendEmailModalBtn" class="btn-submit-item-row" style="padding: 0.6rem 1.15rem; font-size: 0.88rem; background-color: #2563eb; border-color: #2563eb; gap: 0.45rem; display: inline-flex; align-items: center;">
                                 <i class="fa-solid fa-envelope"></i> Enviar por E-mail
                             </button>
@@ -1559,7 +1562,7 @@
                                     <i class="fa-solid fa-copy"></i> Duplicar
                                 </button>
                             </form>
-                        <?php elseif (($readyToSubmitCount ?? 0) > 0): ?>
+                        <?php elseif (! $isAdmin && ($readyToSubmitCount ?? 0) > 0): ?>
                             <form action="<?= site_url('accountability/' . $accId . '/submit') ?>" method="post">
                                 <?= csrf_field() ?>
                                 <button type="submit" class="btn-submit-item-row" style="padding: 0.6rem 1.2rem; font-size: 0.88rem;">
@@ -1766,7 +1769,7 @@
                                         <span id="modal-reason-text-<?= esc((string) $num) ?>"><?= esc($itemReason) ?></span>
                                     </div>
 
-                                    <?php if ($isAdmin): ?>
+                                    <?php if ($canManage): ?>
                                         <div class="modal-status-box">
                                             <div>
                                                 <div class="modal-status-box-title">Avaliação do Administrador</div>
@@ -1881,7 +1884,7 @@
                                                     $attId      = (int) $att['id'];
                                                     $ext        = strtolower((string) ($att['file_ext'] ?? ''));
                                                     $kb         = round(((int) ($att['file_size'] ?? 0)) / 1024, 1);
-                                                    $canDel     = $isAdmin || ((int) $att['user_id'] === $currentUserId);
+                                                    $canDel     = ! $readOnly && ($isAdmin || (int) $att['user_id'] === $currentUserId);
                                                     $isImage    = in_array($ext, ['jpg', 'jpeg', 'png'], true);
                                                     $isPdf      = ($ext === 'pdf');
                                                     $previewUrl = site_url('accountability/attachment/' . $attId . '/preview');
@@ -1967,6 +1970,7 @@
                                         <?php endif; ?>
                                     </div>
 
+                                    <?php if (! $readOnly): ?>
                                     <div id="upload-section-<?= esc((string) $num) ?>" style="<?= $itemStatus === 'confirmado' ? 'display: none;' : '' ?>">
                                         <div class="modal-section-title">Anexar Arquivos neste Item</div>
                                         <form
@@ -1991,6 +1995,7 @@
                                             <div class="selected-preview-strip" id="preview-strip-<?= esc((string) $num) ?>"></div>
                                         </form>
                                     </div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -2193,6 +2198,9 @@
                         }
 
                         updateCountsAndFilters();
+
+                        // Concluído: fecha o modal do item sozinho
+                        closeAllItemModals();
 
                         if (typeof Swal !== 'undefined') {
                             Swal.fire({
@@ -2704,7 +2712,7 @@
         })();
     </script>
 
-    <?php if ($isAdmin): ?>
+    <?php if ($canManage): ?>
         <?php
         $totalEmailFiles = 0;
         foreach (($attachmentsByItem ?? []) as $attGroup) {

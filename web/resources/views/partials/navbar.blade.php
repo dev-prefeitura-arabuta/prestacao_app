@@ -2,7 +2,8 @@
 $uId     = (int) session('user_id');
 $uName   = $userName ?? session('user_name') ?? 'Usuário';
 $uEmail  = $userEmail ?? session('user_email') ?? '';
-$uRole   = $userRole ?? session('user_role') ?? session('role') ?? 'user';
+// Visualizador vê o painel do administrador (sino de notificações incluído)
+$uRole   = \App\Support\Role::effective($userRole ?? \App\Support\Role::fromSession());
 $uAvatar = session('user_avatar');
 $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Prestação App');
 ?>

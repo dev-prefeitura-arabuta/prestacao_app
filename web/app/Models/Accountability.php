@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\Sphere;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -18,71 +20,82 @@ class Accountability extends Model
         'is_paused',
         'deadline',
         'enabled_items',
+        'sphere',
     ];
 
-    public static function getItems(): array
+    /** Mesmo padrão da coluna no banco, para o model recém-criado já conhecer a esfera. */
+    protected $attributes = [
+        'sphere' => 'estadual',
+    ];
+
+    protected function casts(): array
     {
         return [
-            1  => 'Balancete de prestação de contas - receita/despesa/saldos;',
-            2  => 'Cópias das notas de empenho;',
-            3  => 'Cópias de notas fiscais;',
-            4  => 'Comprovante de pagamento de encargos tributários incidentes sobre cada etapa executada;',
-            5  => 'Ordem de serviço;',
-            6  => 'Medição do período completo;',
-            7  => 'Laudo técnico de engenharia - relatório simplificado com descrição das etapas executadas;',
-            8  => 'Acervo fotográfico atual do objeto;',
-            9  => 'Relação de bens adquiridos/produzidos/construídos;',
-            10 => 'Anotação de Responsabilidade Técnica (ART) de execução e fiscalização;',
-            11 => 'Aporte da contrapartida - comprovado no extrato bancário da conta específica;',
-            12 => 'Execução da contrapartida - quando em bens e serviços;',
-            13 => 'Extrato bancário com movimentação completa do período;',
-            14 => 'Extrato bancário completo da aplicação financeira;',
-            15 => 'Conciliação bancária (se houver);',
-            16 => 'Identificação oficial da marca do Governo do Estado - placa de obras;',
-            17 => 'Cadastro Nacional de Obras (CNO) - até 30 (trinta) dias do início da obra;',
-            18 => 'Parecer do órgão de controle interno municipal;',
-            19 => 'Certidão Negativa de Débitos (CND) da obra - final de obras;',
-            20 => 'Comprovante de devolução de saldos;',
-            21 => 'Comprovante de recolhimento de rendimento de recursos;',
-            22 => 'Relatório de execução físico-financeira;',
-            23 => 'Termo de aceitação definitiva do objeto;',
-            24 => 'Termo de encerramento da execução do objeto - fim da execução dos recursos, para consolidação do Termo de Compromisso.',
+            'sphere' => Sphere::class,
         ];
     }
 
-    public static function getShortItems(): array
+    public function scopeOfSphere(Builder $query, Sphere $sphere): Builder
     {
-        return [
-            1  => 'Balancete',
-            2  => 'Empenho',
-            3  => 'Notas',
-            4  => 'Encargos',
-            5  => 'Ordem',
-            6  => 'Medição',
-            7  => 'Laudo',
-            8  => 'Fotos',
-            9  => 'Bens',
-            10 => 'ART',
-            11 => 'Aporte',
-            12 => 'Contrapartida',
-            13 => 'Extrato',
-            14 => 'Aplicação',
-            15 => 'Conciliação',
-            16 => 'Placa',
-            17 => 'CNO',
-            18 => 'Parecer',
-            19 => 'CND',
-            20 => 'Devolução',
-            21 => 'Rendimento',
-            22 => 'Relatório',
-            23 => 'Aceitação',
-            24 => 'Encerramento',
-        ];
+        return $query->where('sphere', $sphere->value);
+    }
+
+    /** Esfera a partir do array da prestação (toArray()/linha crua); ausente = esfera padrão. */
+    public static function sphereOf(array $accountability): Sphere
+    {
+        return Sphere::fromValue($accountability['sphere'] ?? null);
+    }
+
+    /** Esfera de uma prestação pelo id (inclui excluídas); inexistente = esfera padrão. */
+    public static function sphereById(int $accountabilityId): Sphere
+    {
+        return Sphere::fromValue(self::withTrashed()->whereKey($accountabilityId)->value('sphere'));
+    }
+
+    /**
+     * Itens do checklist da esfera: [item_number => título completo].
+     *
+     * @return array<int, string>
+     */
+    public static function getItems(Sphere $sphere): array
+    {
+        return array_map(static fn (array $i) => $i['title'], ChecklistItem::catalog($sphere));
+    }
+
+    /**
+     * Filtra os números de itens recebidos, mantendo apenas os que existem no checklist da esfera.
+     *
+     * @param array<int, mixed> $raw
+     * @return list<int>
+     */
+    public static function sanitizeEnabledItems(array $raw, Sphere $sphere): array
+    {
+        $catalog = self::getItems($sphere);
+        $valid   = [];
+        foreach ($raw as $num) {
+            $n = (int) $num;
+            if (isset($catalog[$n])) {
+                $valid[$n] = $n;
+            }
+        }
+        ksort($valid);
+
+        return array_values($valid);
+    }
+
+    /**
+     * Nomes curtos dos itens da esfera: [item_number => nome curto].
+     *
+     * @return array<int, string>
+     */
+    public static function getShortItems(Sphere $sphere): array
+    {
+        return array_map(static fn (array $i) => $i['short'], ChecklistItem::catalog($sphere));
     }
 
     public static function getEnabledItemsForAccountability(array $accountability): array
     {
-        $allItems = self::getItems();
+        $allItems = self::getItems(self::sphereOf($accountability));
         $raw      = $accountability['enabled_items'] ?? null;
 
         if (empty($raw)) {

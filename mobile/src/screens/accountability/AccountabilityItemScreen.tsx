@@ -54,6 +54,7 @@ export function AccountabilityItemScreen({
   token,
   apiUrl,
   isAdmin,
+  readOnly = false,
   loading,
   offlineSince,
   uploads,
@@ -67,6 +68,8 @@ export function AccountabilityItemScreen({
   token: string;
   apiUrl: string;
   isAdmin: boolean;
+  /** Visualizador: só visualiza os anexos (sem anexar, excluir, avaliar ou cobrar). */
+  readOnly?: boolean;
   loading: boolean;
   offlineSince: string | null;
   uploads: UploadQueueState;
@@ -82,7 +85,7 @@ export function AccountabilityItemScreen({
 
   const st = getStatusStyle(item.status);
   const numPad = padItem(item.item_number);
-  const canEdit = isAdmin || item.status !== 'confirmado';
+  const canEdit = !readOnly && (isAdmin || item.status !== 'confirmado');
 
   const queued = uploads.pendingFor(detail.id, item.item_number);
 
@@ -222,7 +225,7 @@ export function AccountabilityItemScreen({
           <Text style={[styles.itemTitle, { fontSize: 15, lineHeight: 21 }]}>{item.title}</Text>
           {item.rejection_reason ? <Text style={styles.rejectText}>Motivo rejeição: {item.rejection_reason}</Text> : null}
 
-          {isAdmin && item.status !== 'confirmado' && (
+          {isAdmin && !readOnly && item.status !== 'confirmado' && (
             <TouchableOpacity style={styles.waSmallPillBtn} onPress={() => onRemind(item.item_number)}>
               <FontAwesome5 name="whatsapp" size={13} color="#ffffff" />
               <Text style={styles.waSmallPillText}>Cobrar</Text>
@@ -230,7 +233,7 @@ export function AccountabilityItemScreen({
           )}
         </View>
 
-        {isAdmin && (
+        {isAdmin && !readOnly && (
           <ReviewActions
             token={token}
             accountabilityId={detail.id}

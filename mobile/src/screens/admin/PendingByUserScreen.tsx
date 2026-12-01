@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Linking, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { PendingPersonRow, apiGetPendingByUser, apiRemindWhatsapp, isNetworkError } from '../../api';
+import { PendingPersonItem, PendingPersonRow, apiGetPendingByUser, apiRemindWhatsapp, isNetworkError } from '../../api';
 import { EmptyState } from '../../components/ui';
 import { useScreenData } from '../../hooks/useScreenData';
 import { styles } from '../../theme/styles';
@@ -13,12 +13,34 @@ const STATUS_LABEL: Record<string, { text: string; color: string }> = {
   prazo_vencido: { text: 'Prazo vencido', color: '#c2410c' },
 };
 
+/**
+ * Mesma regra da mensagem de cobrança (PendingByUserService::reminderText no servidor):
+ * rejeitado sempre precisa de documento novo; com anexo e não rejeitado só falta clicar em "Enviar".
+ */
+function needsAttachment(it: PendingPersonItem): boolean {
+  return !it.has_files || it.status === 'rejeitado';
+}
+
+const GROUPS = [
+  { key: 'attach', title: 'FALTA ANEXAR DOCUMENTOS', icon: 'paperclip', color: '#b45309', match: needsAttachment },
+  {
+    key: 'submit',
+    title: 'JÁ ANEXOU, FALTA CLICAR EM "ENVIAR"',
+    icon: 'paper-plane',
+    color: '#1d4ed8',
+    match: (it: PendingPersonItem) => !needsAttachment(it),
+  },
+] as const;
+
 /** Painel de pendências por pessoa, com cobrança agrupada no WhatsApp. */
 export function PendingByUserScreen({
   token,
+  readOnly = false,
   onOpenItem,
 }: {
   token: string;
+  /** Visualizador: só consulta, sem cobrança no WhatsApp. */
+  readOnly?: boolean;
   onOpenItem: (accountabilityId: number, itemNumber: number) => void;
 }) {
   const { data, loading, reload } = useScreenData<PendingPersonRow[]>(() => apiGetPendingByUser(token), []);
@@ -66,27 +88,41 @@ export function PendingByUserScreen({
           </View>
           <Text style={[styles.accMeta, { marginBottom: 6 }]}>{row.items.length} item(ns) pendente(s)</Text>
 
-          {row.items.map((it) => {
-            const st = STATUS_LABEL[it.status] || STATUS_LABEL.pendente;
+          {GROUPS.map((group) => {
+            const items = row.items.filter(group.match);
+            if (items.length === 0) return null;
             return (
-              <TouchableOpacity
-                key={`${it.accountability_id}-${it.item_number}`}
-                onPress={() => onOpenItem(it.accountability_id, it.item_number)}
-                style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}
-              >
-                <Text style={{ fontSize: 12, color: '#0f172a' }} numberOfLines={1}>
-                  <Text style={{ fontWeight: '800' }}>Item {padItem(it.item_number)}</Text> • {it.accountability_title}
-                </Text>
-                <Text style={{ fontSize: 11, color: st.color }}>
-                  {st.text}
-                  {it.has_files ? ' • já anexou, falta enviar' : ''}
-                  {it.deadline ? ` • prazo ${it.deadline}` : ''}
-                </Text>
-              </TouchableOpacity>
+              <View key={group.key} style={{ marginTop: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}>
+                  <FontAwesome5 name={group.icon} size={11} color={group.color} />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: group.color }}>
+                    {group.title} ({items.length})
+                  </Text>
+                </View>
+                {items.map((it) => {
+                  const st = STATUS_LABEL[it.status] || STATUS_LABEL.pendente;
+                  return (
+                    <TouchableOpacity
+                      key={`${it.accountability_id}-${it.item_number}`}
+                      onPress={() => onOpenItem(it.accountability_id, it.item_number)}
+                      style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}
+                    >
+                      <Text style={{ fontSize: 12, color: '#0f172a' }} numberOfLines={1}>
+                        <Text style={{ fontWeight: '800' }}>Item {padItem(it.item_number)}</Text> • {it.accountability_title}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: st.color }}>
+                        {st.text}
+                        {it.status === 'rejeitado' ? ' • precisa corrigir' : ''}
+                        {it.deadline ? ` • prazo ${it.deadline}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             );
           })}
 
-          <TouchableOpacity
+          {!readOnly && <TouchableOpacity
             style={[styles.waSmallPillBtn, { alignSelf: 'flex-start', marginTop: 10 }, !row.user.has_whatsapp && { opacity: 0.5 }]}
             disabled={!row.user.has_whatsapp || remindingId !== null}
             onPress={() => remind(row)}
@@ -99,7 +135,7 @@ export function PendingByUserScreen({
                 <Text style={styles.waSmallPillText}>{row.user.has_whatsapp ? 'Cobrar tudo no WhatsApp' : 'Sem WhatsApp cadastrado'}</Text>
               </>
             )}
-          </TouchableOpacity>
+          </TouchableOpacity>}
         </View>
       )}
     />

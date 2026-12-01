@@ -5,6 +5,7 @@ namespace App\Services;
 use App\DTOs\AuditHistory\AccountabilityAuditSummaryDTO;
 use App\DTOs\AuditHistory\AccountabilityAuditTrailDTO;
 use App\DTOs\AuditHistory\AuditEntryDTO;
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityHistory;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,15 +16,16 @@ use Illuminate\Database\Eloquent\Builder;
 class AuditHistoryService
 {
     /**
-     * Uma linha por prestação que possui registros, da atividade mais recente para a mais antiga.
+     * Uma linha por prestação da esfera que possui registros, da atividade mais recente para a mais antiga.
      *
      * @return list<AccountabilityAuditSummaryDTO>
      */
-    public function summaries(): array
+    public function summaries(Sphere $sphere): array
     {
         // Agregação por prestação: total de registros e o id do registro mais recente.
         $groups = AccountabilityHistory::query()
             ->selectRaw('accountability_id, COUNT(*) AS total, MAX(id) AS last_id')
+            ->whereIn('accountability_id', Accountability::withTrashed()->ofSphere($sphere)->select('id'))
             ->groupBy('accountability_id')
             ->orderByDesc('last_id')
             ->get();

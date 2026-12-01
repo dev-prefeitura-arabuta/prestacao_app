@@ -31,6 +31,7 @@ export function AccountabilityDetailScreen({
   token,
   apiUrl,
   isAdmin,
+  readOnly = false,
   loading,
   offlineSince,
   uploads,
@@ -46,6 +47,8 @@ export function AccountabilityDetailScreen({
   token: string;
   apiUrl: string;
   isAdmin: boolean;
+  /** Visualizador: vê como o administrador, sem cobrar, confirmar, duplicar, anexar ou excluir. */
+  readOnly?: boolean;
   loading: boolean;
   /** Preenchido quando a tela mostra a cópia salva no aparelho (sem conexão). */
   offlineSince: string | null;
@@ -149,7 +152,7 @@ export function AccountabilityDetailScreen({
     }
   }
 
-  const reminderModal = isAdmin ? (
+  const reminderModal = isAdmin && !readOnly ? (
     <WhatsappReminderModal
       visible={waModal.open}
       onClose={() => setWaModal((m) => ({ ...m, open: false }))}
@@ -169,6 +172,7 @@ export function AccountabilityDetailScreen({
           token={token}
           apiUrl={apiUrl}
           isAdmin={isAdmin}
+          readOnly={readOnly}
           loading={loading}
           offlineSince={offlineSince}
           uploads={uploads}
@@ -250,13 +254,15 @@ export function AccountabilityDetailScreen({
               {summaryCard}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={[styles.menuSectionLabel, { marginBottom: 0 }]}>ITENS ({detail.items.length})</Text>
-                <TouchableOpacity style={[styles.waSmallPillBtn, { marginTop: 0 }]} onPress={() => openReminder(null)}>
-                  <FontAwesome5 name="whatsapp" size={13} color="#ffffff" />
-                  <Text style={styles.waSmallPillText}>Cobrar</Text>
-                </TouchableOpacity>
+                {!readOnly && (
+                  <TouchableOpacity style={[styles.waSmallPillBtn, { marginTop: 0 }]} onPress={() => openReminder(null)}>
+                    <FontAwesome5 name="whatsapp" size={13} color="#ffffff" />
+                    <Text style={styles.waSmallPillText}>Cobrar</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-              <WaQueueBanner wa={wa} subtitle="Aguardando WhatsApp voltar (reenvio automático ativo)" />
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              {!readOnly && <WaQueueBanner wa={wa} subtitle="Aguardando WhatsApp voltar (reenvio automático ativo)" />}
+              {!readOnly && <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                 {sentCount > 0 && (
                   <TouchableOpacity
                     style={[adminActionBtn, { backgroundColor: '#16a34a' }, (confirmingAll || !!offlineSince) && { opacity: 0.6 }]}
@@ -277,7 +283,7 @@ export function AccountabilityDetailScreen({
                   <FontAwesome5 name="copy" size={12} color="#ffffff" />
                   <Text style={adminActionText}>Duplicar</Text>
                 </TouchableOpacity>
-              </View>
+              </View>}
             </View>
           ) : (
             <View>
@@ -394,7 +400,7 @@ export function AccountabilityDetailScreen({
 
       {reminderModal}
 
-      {isAdmin && (
+      {isAdmin && !readOnly && (
         <NewAccountabilityModal
           visible={duplicateOpen}
           onClose={() => setDuplicateOpen(false)}

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
 use App\Services\AuditHistoryService;
+use App\Support\ActiveSphere;
 use Illuminate\Contracts\View\View;
 
 class AuditHistoryController extends Controller
@@ -15,7 +17,7 @@ class AuditHistoryController extends Controller
     public function index(): View
     {
         return view('audit_history.index', $this->layoutData() + [
-            'summaries' => $this->auditHistory->summaries(),
+            'summaries' => $this->auditHistory->summaries(ActiveSphere::current()),
         ]);
     }
 
@@ -41,7 +43,7 @@ class AuditHistoryController extends Controller
             'userName'  => session('user_name'),
             'username'  => session('username'),
             'userEmail' => session('user_email'),
-            'userRole'  => session('user_role') ?? session('role') ?? 'user',
+            'userRole'  => Role::effectiveFromSession(),
         ];
     }
 }

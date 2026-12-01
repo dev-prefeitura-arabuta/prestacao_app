@@ -37,7 +37,7 @@ class AccountabilitySubmissionService
         }
 
         $enabled = array_map('intval', array_keys(Accountability::getEnabledItemsForAccountability($acc->toArray())));
-        $allowed = array_values(array_intersect($actor->allowedItems(), $enabled));
+        $allowed = array_values(array_intersect($actor->allowedItems($acc->sphere), $enabled));
         if (empty($allowed)) {
             throw ActionException::forbidden('Você não possui itens liberados nesta prestação.');
         }
@@ -61,6 +61,7 @@ class AccountabilitySubmissionService
      */
     public function submit(Actor $actor, Accountability $acc, array $items, array $enabledItems, string $historySuffix = ''): array
     {
+        $actor->assertCanWrite();
         $accId     = (int) $acc->id;
         $sentCount = 0;
 

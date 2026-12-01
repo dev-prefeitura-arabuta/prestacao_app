@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityItemStatus;
@@ -50,7 +51,7 @@ abstract class TestCase extends BaseTestCase
         ], $attrs));
 
         if (! empty($items)) {
-            UserAccountabilityPermission::syncUserPermissions((int) $user->id, $items);
+            UserAccountabilityPermission::syncUserPermissions((int) $user->id, $items, Sphere::DEFAULT);
         }
 
         return $user;

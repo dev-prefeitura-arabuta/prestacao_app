@@ -386,7 +386,7 @@
                         <h2><?= esc((string) $currentName) ?></h2>
                         <div class="email-text"><?= esc((string) $currentEmail) ?></div>
                         <span class="role-pill <?= $isAdmin ? 'admin' : 'user' ?>">
-                            <?= $isAdmin ? 'Administrador' : 'Usuário Padrão' ?>
+                            <?= \App\Support\Role::sessionIsReadOnly() ? 'Visualizador' : ($isAdmin ? 'Administrador' : 'Usuário Padrão') ?>
                         </span>
 
                         <div class="profile-meta-list">
@@ -499,7 +499,11 @@
                         <!-- Itens de Prestação de Contas Liberados -->
                         <div class="card">
                             <h2 class="section-title">Meus Quesitos Liberados na Prestação de Contas</h2>
-                            <?php if ($isAdmin): ?>
+                            <?php if (\App\Support\Role::sessionIsReadOnly()): ?>
+                                <p style="font-size: 0.85rem; color: #475569;">
+                                    Como <strong>Visualizador</strong>, você vê todas as prestações e documentos, sem poder alterar nada.
+                                </p>
+                            <?php elseif ($isAdmin): ?>
                                 <p style="font-size: 0.85rem; color: #475569;">
                                     Como <strong>Administrador</strong>, você possui acesso completo a todos os 24 quesitos de prestação de contas, auditoria e configurações.
                                 </p>

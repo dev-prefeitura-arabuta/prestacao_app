@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\MobileTokenService;
+use App\Support\Role;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,7 +32,12 @@ class MobileTokenAuth
             return response()->json(['success' => false, 'error' => 'Não autenticado.'], 401);
         }
 
-        if ($role === 'admin' && ($user->role ?? 'user') !== 'admin') {
+        // 'admin' = só administrador; 'staff' = administrador ou Visualizador (consultas)
+        $userRole = Role::normalize($user->role ?? null);
+        $denied   = ($role === 'admin' && $userRole !== Role::ADMIN)
+            || ($role === 'staff' && ! Role::seesAll($userRole));
+
+        if ($denied) {
             return response()->json(['success' => false, 'error' => 'Acesso restrito a administradores.'], 403);
         }
 

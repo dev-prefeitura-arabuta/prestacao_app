@@ -30,6 +30,7 @@ class AttachmentService
      */
     public function assertCanUpload(Actor $actor, int $accountabilityId, int $itemNumber): Accountability
     {
+        $actor->assertCanWrite();
         $acc = Accountability::find($accountabilityId);
         if ($acc === null) {
             throw ActionException::notFound('Prestação de contas não encontrada.');
@@ -41,7 +42,7 @@ class AttachmentService
         }
 
         if (! $actor->isAdmin) {
-            if (! $actor->canAccessItem($itemNumber)) {
+            if (! $actor->canAccessItem($itemNumber, $acc->sphere)) {
                 throw ActionException::forbidden("Você não possui permissão para anexar arquivos no Item {$itemNumber}.");
             }
 
@@ -65,6 +66,7 @@ class AttachmentService
         UploadedFile $file,
         ?string $clientUploadId = null
     ): AccountabilityAttachment {
+        $actor->assertCanWrite();
         $ext = UploadedFiles::validate($file, self::ALLOWED_EXTENSIONS, self::MAX_BYTES, self::INVALID_TYPE_MSG);
 
         $relDir = 'uploads/accountability/' . $accountabilityId . '/item_' . $itemNumber;
@@ -118,7 +120,7 @@ class AttachmentService
             throw ActionException::notFound('Anexo não encontrado.');
         }
 
-        if (! $actor->canAccessItem((int) $att->item_number)) {
+        if (! $actor->canAccessItem((int) $att->item_number, Accountability::sphereById((int) $att->accountability_id))) {
             throw ActionException::forbidden('Você não tem permissão para acessar este anexo.');
         }
 
@@ -140,6 +142,7 @@ class AttachmentService
      */
     public function delete(Actor $actor, int $attachmentId): AccountabilityAttachment
     {
+        $actor->assertCanWrite();
         $att = AccountabilityAttachment::find($attachmentId);
         if ($att === null) {
             throw ActionException::notFound('Anexo não encontrado.');
@@ -150,7 +153,7 @@ class AttachmentService
         $origName = (string) $att->original_name;
 
         if (! $actor->isAdmin) {
-            if (! $actor->canAccessItem($itemNum) || (int) $att->user_id !== $actor->id) {
+            if (! $actor->canAccessItem($itemNum, Accountability::sphereById($accId)) || (int) $att->user_id !== $actor->id) {
                 throw ActionException::forbidden('Você só pode excluir anexos enviados por você.');
             }
             if ($this->itemStatus($accId, $itemNum) === 'confirmado') {

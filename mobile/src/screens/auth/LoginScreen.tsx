@@ -76,7 +76,7 @@ export function LoginScreen({
           <TouchableOpacity style={styles.selectBox} activeOpacity={0.8} onPress={() => setDropdownOpen((p) => !p)}>
             <Text style={[styles.selectBoxText, !email && { color: '#94a3b8' }]} numberOfLines={1}>
               {selectedQuick
-                ? `[${selectedQuick.role === 'admin' ? 'ADMIN' : 'USER'}] ${selectedQuick.name} (${selectedQuick.email})`
+                ? `[${selectedQuick.role === 'admin' ? 'ADMIN' : selectedQuick.role === 'viewer' ? 'VISUALIZADOR' : 'USER'}] ${selectedQuick.name} (${selectedQuick.email})`
                 : '-- Escolha uma conta --'}
             </Text>
             <FontAwesome5 name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={13} color={COLORS.muted} />

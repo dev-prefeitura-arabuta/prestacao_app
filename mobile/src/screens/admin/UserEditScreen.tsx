@@ -1,21 +1,22 @@
 import React, { useState } from 'react';
 import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { EditableUserDetail, apiUpdateUser } from '../../api';
+import { EditableUserDetail, UserRole, apiUpdateUser } from '../../api';
 import { BackLink, ChecklistPicker, PrimaryButton } from '../../components/ui';
 import { COLORS } from '../../theme/colors';
 import { styles } from '../../theme/styles';
 import { errorMessage } from '../../utils/format';
 
-type Role = 'admin' | 'user';
+type Role = UserRole;
 
 function RoleToggle({ value, onChange }: { value: Role; onChange: (r: Role) => void }) {
   const options: Array<{ role: Role; icon: string; label: string; activeStyle: object }> = [
-    { role: 'user', icon: 'user', label: 'Usuário Padrão', activeStyle: styles.roleToggleBtnActive },
+    { role: 'user', icon: 'user', label: 'Usuário', activeStyle: styles.roleToggleBtnActive },
     { role: 'admin', icon: 'user-shield', label: 'Administrador', activeStyle: styles.roleToggleBtnActiveAdmin },
+    { role: 'viewer', icon: 'eye', label: 'Visualizador', activeStyle: styles.roleToggleBtnActive },
   ];
   return (
-    <View style={{ flexDirection: 'row', gap: 10 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {options.map((o) => {
         const active = value === o.role;
         return (
@@ -48,7 +49,7 @@ export function UserEditScreen({
   const [name, setName] = useState(user.name || '');
   const [email, setEmail] = useState(user.email || '');
   const [whatsapp, setWhatsapp] = useState(user.whatsapp || '');
-  const [role, setRole] = useState<Role>(user.role === 'admin' ? 'admin' : 'user');
+  const [role, setRole] = useState<Role>(user.role === 'admin' || user.role === 'viewer' ? user.role : 'user');
   const [password, setPassword] = useState('');
   const [allowedItems, setAllowedItems] = useState<number[]>(user.allowed_items || []);
   const [saving, setSaving] = useState(false);
@@ -161,11 +162,13 @@ export function UserEditScreen({
         PERMISSÕES DE ITENS ({allowedItems.length}/{user.all_items.length})
       </Text>
 
-      {role === 'admin' ? (
+      {role === 'admin' || role === 'viewer' ? (
         <View style={styles.submitPendingBanner}>
-          <FontAwesome5 name="shield-alt" size={15} color={COLORS.shieldBlue} />
+          <FontAwesome5 name={role === 'viewer' ? 'eye' : 'shield-alt'} size={15} color={COLORS.shieldBlue} />
           <Text style={styles.submitPendingText}>
-            Administradores têm acesso automático a todos os 24 itens do checklist.
+            {role === 'viewer'
+              ? 'O Visualizador vê todas as prestações e documentos como o administrador, mas não cria, edita, exclui, anexa nem avalia nada.'
+              : 'Administradores têm acesso automático a todos os itens do checklist.'}
           </Text>
         </View>
       ) : (

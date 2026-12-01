@@ -41,7 +41,7 @@ import { errorMessage } from './src/utils/format';
 
 function homeScreenFor(user: MobileUser): AppScreen {
   if (user.is_developer) return 'profile';
-  return user.role === 'admin' ? 'menu' : 'accountabilities';
+  return user.role === 'admin' || user.role === 'viewer' ? 'menu' : 'accountabilities';
 }
 
 export default function App() {
@@ -53,9 +53,10 @@ export default function App() {
 }
 
 /** Tela "pai" de cada tela para o botão voltar do Android (null = tela inicial, sai do app). */
-function parentScreen(screen: AppScreen, isAdmin: boolean): AppScreen | null {
+function parentScreen(screen: AppScreen, isAdmin: boolean, readOnly: boolean): AppScreen | null {
   if (!isAdmin) return screen === 'profile' ? 'accountabilities' : null;
   if (screen === 'menu') return null;
+  if (readOnly) return 'menu';
   if (screen === 'profile' || screen === 'users') return 'settings';
   return 'menu';
 }
@@ -79,9 +80,13 @@ function AppContent() {
 
   // A conta de desenvolvedor é admin no servidor, mas no app não usa a área de negócio
   const isDeveloper = !!user?.is_developer;
-  const isAdmin = user?.role === 'admin' && !isDeveloper;
+  // Visualizador: navega pelas telas do administrador, mas sem nenhum botão de alteração
+  // (o servidor também recusa qualquer gravação dele).
+  const readOnly = user?.role === 'viewer' && !isDeveloper;
+  const isAdmin = (user?.role === 'admin' || readOnly) && !isDeveloper;
+  const isFullAdmin = isAdmin && !readOnly;
   const [devProfileOpen, setDevProfileOpen] = useState(false);
-  const wa = useWaRetryQueue(token, isAdmin);
+  const wa = useWaRetryQueue(token, isFullAdmin);
   const notif = useAdminNotifications(token, isAdmin);
   // Quando um anexo da fila offline chega ao servidor, atualiza a prestação aberta
   const detailIdRef = useRef<number | null>(null);
@@ -117,7 +122,11 @@ function AppContent() {
     if (user && !isAdmin && !isDeveloper && !USER_SCREENS.includes(screen)) {
       setScreen('accountabilities');
     }
-  }, [user, isAdmin, isDeveloper, screen]);
+    // Visualizador não tem cadastros nem configurações
+    if (readOnly && (screen === 'users' || screen === 'settings')) {
+      setScreen('menu');
+    }
+  }, [user, isAdmin, isDeveloper, readOnly, screen]);
 
   // Botão voltar do Android. O detalhe da prestação, a edição de usuário e o fluxo de login
   // registram os próprios handlers (o último registrado tem prioridade); modais usam onRequestClose.
@@ -132,7 +141,7 @@ function AppContent() {
         setDevProfileOpen(false);
         return true;
       }
-      const parent = parentScreen(screen, isAdmin);
+      const parent = parentScreen(screen, isAdmin, readOnly);
       if (!parent) return false;
       navigateTo(parent);
       return true;
@@ -274,6 +283,7 @@ function AppContent() {
         token={token}
         apiUrl={apiUrl}
         isAdmin={isAdmin}
+        readOnly={readOnly}
         loading={detailLoading}
         offlineSince={detailOfflineSince}
         uploads={uploads}
@@ -311,6 +321,7 @@ function AppContent() {
           <AccountabilitiesScreen
             token={token}
             isAdmin={isAdmin}
+            readOnly={readOnly}
             userId={user.id}
             uploads={uploads}
             wa={wa}
@@ -326,7 +337,7 @@ function AppContent() {
             apiUrl={apiUrl}
             isAdmin={isAdmin}
             onUserUpdated={setUser}
-            onBack={() => navigateTo('settings')}
+            onBack={() => navigateTo(readOnly ? 'menu' : 'settings')}
           />
         );
     }
@@ -343,11 +354,11 @@ function AppContent() {
       case 'review':
         return <ReviewQueueScreen token={token} opening={detailLoading} onOpenItem={openItem} />;
       case 'pending_people':
-        return <PendingByUserScreen token={token} onOpenItem={openItem} />;
+        return <PendingByUserScreen token={token} readOnly={readOnly} onOpenItem={openItem} />;
       case 'users':
-        return <UsersScreen token={token} onBack={() => navigateTo('settings')} />;
+        return isFullAdmin ? <UsersScreen token={token} onBack={() => navigateTo('settings')} /> : null;
       case 'settings':
-        return <SettingsScreen onNavigate={navigateTo} />;
+        return isFullAdmin ? <SettingsScreen onNavigate={navigateTo} /> : null;
     }
     return null;
   }
@@ -374,7 +385,7 @@ function AppContent() {
 
       <View style={{ flex: 1 }}>{renderScreen()}</View>
 
-      <BottomNav screen={screen} isAdmin={isAdmin} onNavigate={navigateTo} onLogout={handleLogout} />
+      <BottomNav screen={screen} isAdmin={isAdmin} readOnly={readOnly} onNavigate={navigateTo} onLogout={handleLogout} />
 
       {isAdmin && (
         <NotificationsModal

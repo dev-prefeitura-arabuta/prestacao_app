@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
 use App\Exceptions\ActionException;
 use App\Models\Accountability;
 use App\Models\User;
 use App\Models\UserAccountabilityPermission;
 use App\Services\ProfileService;
+use App\Support\ActiveSphere;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -16,8 +18,10 @@ class ProfileController extends Controller
     public function index()
     {
         $userId = (int) session('user_id');
-        $role   = session('user_role') ?? session('role') ?? 'user';
+        $role   = Role::effectiveFromSession();
 
+        $sphere       = ActiveSphere::current();
+        $items        = Accountability::getItems($sphere);
         $user         = null;
         $allowedItems = [];
 
@@ -29,9 +33,9 @@ class ProfileController extends Controller
             }
 
             if ($role === 'admin') {
-                $allowedItems = array_keys(Accountability::getItems());
+                $allowedItems = array_keys($items);
             } else {
-                $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($userId);
+                $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($userId, $sphere);
             }
         } catch (Throwable) {
             $user = null;
@@ -54,7 +58,7 @@ class ProfileController extends Controller
             'userEmail'           => session('user_email'),
             'userRole'            => $role,
             'user'                => $user,
-            'accountabilityItems' => Accountability::getItems(),
+            'accountabilityItems' => $items,
             'allowedItems'        => $allowedItems,
         ]);
     }

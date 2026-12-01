@@ -2,12 +2,24 @@
 
 namespace App\Services;
 
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class SpreadsheetAiExtractorService
 {
+    /**
+     * Tipos de lançamento por item do checklist ESTADUAL (contrapartida = aporte, extratos = receita).
+     * O checklist federal ainda não tem essa correspondência definida: tudo vira despesa.
+     */
+    private const ESTADUAL_ENTRY_TYPES = [11 => 'aporte', 12 => 'aporte', 13 => 'receita', 14 => 'receita'];
+
+    /** @var array<int, string> Itens válidos da prestação em processamento. */
+    private array $validItems = [];
+
+    private Sphere $sphere = Sphere::DEFAULT;
+
     /**
      * Lê todos os documentos anexados (PDF + OCR local + ZIP) e usa IA (Groq/Gemini)
      * com fallback em PHP para gerar lançamentos estruturados na planilha (receita, aporte, despesa).
@@ -27,7 +39,9 @@ class SpreadsheetAiExtractorService
             ];
         }
 
-        $allItems    = Accountability::getItems();
+        $this->sphere     = Accountability::sphereOf($accountability);
+        $this->validItems = Accountability::getItems($this->sphere);
+        $allItems         = $this->validItems;
         $localReader = new ExtractiveAssistantService();
         $docs        = $localReader->analyzeAttachments($attachments, $allItems);
 
@@ -265,7 +279,7 @@ class SpreadsheetAiExtractorService
 
             $date = $this->normalizeDate((string) ($row['entry_date'] ?? ''));
             $amt  = $this->normalizeAmount($row['amount'] ?? 0);
-            $item = isset($row['item_number']) && (int) $row['item_number'] >= 1 && (int) $row['item_number'] <= 24
+            $item = isset($row['item_number']) && isset($this->validItems[(int) $row['item_number']])
                 ? (int) $row['item_number']
                 : null;
 
@@ -304,12 +318,7 @@ class SpreadsheetAiExtractorService
         $out = [];
         foreach ($docs as $doc) {
             $itemNum = (int) ($doc['item_number'] ?? 0);
-            $type    = 'despesa';
-            if (in_array($itemNum, [11, 12], true)) {
-                $type = 'aporte';
-            } elseif (in_array($itemNum, [13, 14], true)) {
-                $type = 'receita';
-            }
+            $type    = $this->sphere === Sphere::Estadual ? (self::ESTADUAL_ENTRY_TYPES[$itemNum] ?? 'despesa') : 'despesa';
 
             $date = ! empty($doc['dates'][0]) ? $this->normalizeDate((string) $doc['dates'][0]) : null;
             $cnpj = ! empty($doc['cnpjs'][0]) ? (string) $doc['cnpjs'][0] : (! empty($doc['cpfs'][0]) ? (string) $doc['cpfs'][0] : null);
@@ -318,7 +327,7 @@ class SpreadsheetAiExtractorService
             $orig = (string) ($doc['original_name'] ?? 'documento');
 
             $out[] = [
-                'item_number'     => ($itemNum >= 1 && $itemNum <= 24) ? $itemNum : null,
+                'item_number'     => isset($this->validItems[$itemNum]) ? $itemNum : null,
                 'attachment_id'   => ! empty($doc['id']) ? (int) $doc['id'] : null,
                 'entry_date'      => $date,
                 'document_number' => $docN ? mb_substr($docN, 0, 100) : null,

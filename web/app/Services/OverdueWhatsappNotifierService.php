@@ -55,11 +55,8 @@ class OverdueWhatsappNotifierService
             return $result;
         }
 
-        // Mapeia permissões: item_number => [user_id, ...]
-        $permsByItem = [];
-        foreach (UserAccountabilityPermission::all() as $perm) {
-            $permsByItem[(int) $perm->item_number][] = (int) $perm->user_id;
-        }
+        // Responsáveis por item, separados por esfera: [esfera => [item_number => [user_id, ...]]]
+        $permsBySphere = [];
 
         // Carrega usuários que possuem WhatsApp cadastrado
         $usersWithWhatsapp = [];
@@ -82,6 +79,8 @@ class OverdueWhatsappNotifierService
             $accTitle     = trim((string) ($acc['title'] ?? "Prestação #{$accId}"));
             $deadlineYmd  = (string) $acc['deadline'];
             $enabledItems = Accountability::getEnabledItemsForAccountability($acc);
+            $sphere       = Accountability::sphereOf($acc);
+            $permsByItem  = $permsBySphere[$sphere->value] ??= UserAccountabilityPermission::userIdsByItem($sphere);
 
             $savedStatuses = [];
             foreach (AccountabilityItemStatus::where('accountability_id', $accId)->get() as $stRow) {

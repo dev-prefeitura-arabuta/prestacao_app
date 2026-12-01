@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\ActionException;
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityHistory;
@@ -40,6 +41,7 @@ class ItemReviewService
      */
     public function setStatus(Actor $actor, int $accountabilityId, int $itemNumber, string $status, ?string $reason = null): array
     {
+        $actor->assertCanWrite();
         if (! $actor->isAdmin) {
             throw ActionException::forbidden('Apenas administradores podem alterar a situação do documento.');
         }
@@ -112,6 +114,7 @@ class ItemReviewService
      */
     public function confirmAllSent(Actor $actor, int $accountabilityId): int
     {
+        $actor->assertCanWrite();
         if (! $actor->isAdmin) {
             throw ActionException::forbidden('Apenas administradores podem confirmar documentos.');
         }
@@ -149,9 +152,10 @@ class ItemReviewService
      *
      * @return array<int, array<string, mixed>>
      */
-    public function reviewQueue(): array
+    public function reviewQueue(Sphere $sphere): array
     {
         $rows = AccountabilityItemStatus::where('status', 'enviado')
+            ->whereIn('accountability_id', Accountability::ofSphere($sphere)->select('id'))
             ->orderBy('updated_at', 'asc')
             ->orderBy('id', 'asc')
             ->get();
@@ -163,7 +167,7 @@ class ItemReviewService
         $accs      = Accountability::whereIn('id', $rows->pluck('accountability_id')->unique())->get()->keyBy('id');
         $attsAll   = AccountabilityAttachment::whereIn('accountability_id', $accs->keys())->get();
         $userNames = User::pluck('name', 'id');
-        $allItems  = Accountability::getItems();
+        $allItems  = Accountability::getItems($sphere);
 
         $queue = [];
         foreach ($rows as $row) {

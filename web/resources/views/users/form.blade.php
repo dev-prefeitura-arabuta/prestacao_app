@@ -383,7 +383,11 @@
                                     <select id="role" name="role" class="form-control" required>
                                         <option value="user" <?= $currentRole === 'user' ? 'selected' : '' ?>>Usuário Padrão</option>
                                         <option value="admin" <?= $currentRole === 'admin' ? 'selected' : '' ?>>Administrador</option>
+                                        <option value="viewer" <?= $currentRole === 'viewer' ? 'selected' : '' ?>>Visualizador (somente leitura)</option>
                                     </select>
+                                    <small id="viewerHint" style="display:<?= $currentRole === 'viewer' ? 'block' : 'none' ?>; margin-top:0.35rem; color:#64748b; font-size:0.78rem;">
+                                        Vê todas as prestações e documentos como o administrador (web e app), mas não cria, edita, exclui, anexa nem avalia nada.
+                                    </small>
                                 <?php endif; ?>
                             </div>
 
@@ -455,7 +459,10 @@
 
             function updateRoleUI() {
                 if (!roleSelect) return;
-                const isAdmin = roleSelect.value === 'admin';
+                // Visualizador enxerga todos os itens: as permissões por item não se aplicam
+                const isAdmin = roleSelect.value === 'admin' || roleSelect.value === 'viewer';
+                const viewerHint = document.getElementById('viewerHint');
+                if (viewerHint) viewerHint.style.display = roleSelect.value === 'viewer' ? 'block' : 'none';
                 if (adminNotice) adminNotice.style.display = isAdmin ? 'block' : 'none';
                 if (itemsGrid) itemsGrid.style.opacity = isAdmin ? '0.55' : '1';
                 if (permActions) permActions.style.display = isAdmin ? 'none' : 'flex';

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { MobileUser, apiGetMe, apiRemoveAvatar, apiUpdateProfile } from '../api';
+import { MobileUser, ROLE_LABEL, apiGetMe, apiRemoveAvatar, apiUpdateProfile } from '../api';
 import { BackLink, Feedback, FeedbackBox, PrimaryButton } from '../components/ui';
 import { COLORS } from '../theme/colors';
 import { styles } from '../theme/styles';
@@ -222,7 +222,7 @@ export function ProfileScreen({
       <Text style={[styles.label, { marginTop: 14 }]}>Perfil de acesso</Text>
       <TextInput
         style={[styles.input, styles.inputReadonly]}
-        value={user.role === 'admin' ? 'Administrador' : 'Usuário Padrão'}
+        value={ROLE_LABEL[user.role] ?? 'Usuário Padrão'}
         editable={false}
       />
 

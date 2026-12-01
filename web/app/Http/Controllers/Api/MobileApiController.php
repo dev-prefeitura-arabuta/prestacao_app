@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\Role;
 use App\Exceptions\ActionException;
 use App\Http\Controllers\AnnualHistoryController;
 use App\Http\Controllers\Controller;
@@ -239,6 +240,8 @@ class MobileApiController extends Controller
             'email'      => (string) $user->email,
             'whatsapp'   => (string) ($user->whatsapp ?? ''),
             'role'       => (string) ($user->role ?? 'user'),
+            // Visualizador: o app mostra tudo como para o administrador, sem botões de alteração
+            'read_only'  => Role::isReadOnly($user->role ?? null),
             // Conta de desenvolvedor: o app mostra só o perfil (logs e configurações ficam no web)
             'is_developer' => $user->isDeveloper(),
             'avatar_url' => ! empty($user->avatar)
@@ -344,7 +347,8 @@ class MobileApiController extends Controller
         }
 
         $acc          = $accObj->toArray();
-        $isAdmin      = ($user->role === 'admin');
+        // Visualizador vê a prestação como o administrador
+        $isAdmin      = Role::seesAll($user->role ?? null);
         $enabledItems = Accountability::getEnabledItemsForAccountability($acc);
         $allowedItems = $isAdmin
             ? array_keys($enabledItems)
@@ -400,7 +404,7 @@ class MobileApiController extends Controller
         $usersByItem = [];
         if ($isAdmin) {
             $nonAdminUsers = [];
-            foreach (User::where('role', '!=', 'admin')->orderBy('name', 'asc')->get() as $u) {
+            foreach (User::where('role', Role::USER)->orderBy('name', 'asc')->get() as $u) {
                 $nonAdminUsers[(int) $u->id] = [
                     'id'       => (int) $u->id,
                     'name'     => (string) $u->name,
@@ -465,7 +469,7 @@ class MobileApiController extends Controller
                 'all_items_filled' => $allItemsFilled && ! empty($checklist),
                 'can_submit'       => ! $isAdmin && $allItemsFilled && ! empty($checklist) && $hasSubmittableItem,
                 'admin_contacts'   => $adminContacts,
-                'rejection_presets' => $isAdmin ? ItemReviewService::REJECTION_PRESETS : [],
+                'rejection_presets' => ($user->role ?? null) === Role::ADMIN ? ItemReviewService::REJECTION_PRESETS : [],
                 'items'            => $checklist,
             ],
         ]);
@@ -950,7 +954,7 @@ class MobileApiController extends Controller
             'name'     => 'required|min:3|max:100',
             'email'    => "required|email|max:100|unique:users,email,{$id}",
             'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
-            'role'     => 'required|in:admin,user',
+            'role'     => 'required|in:admin,user,viewer',
             'password' => 'nullable|min:6',
         ], [
             'name.required'  => 'O nome é obrigatório.',

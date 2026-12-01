@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Role;
 use App\Models\AdminNotification;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -11,7 +12,7 @@ class NotificationController extends Controller
 {
     public function index()
     {
-        $role   = session('user_role') ?? session('role') ?? 'user';
+        $role   = Role::effectiveFromSession();
         $userId = (int) session('user_id');
 
         if ($role !== 'admin' || $userId <= 0) {
@@ -61,7 +62,7 @@ class NotificationController extends Controller
 
     public function toggle(Request $request)
     {
-        $role   = session('user_role') ?? session('role') ?? 'user';
+        $role   = Role::effectiveFromSession();
         $userId = (int) session('user_id');
 
         if ($role !== 'admin' || $userId <= 0) {

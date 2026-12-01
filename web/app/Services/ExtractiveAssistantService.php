@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Enums\Sphere;
+use App\Models\Accountability;
 use Throwable;
 use ZipArchive;
 
@@ -519,7 +521,8 @@ class ExtractiveAssistantService
         $validCpfs    = 0;
         $invalidCpfs  = 0;
 
-        $financialItems = [1, 2, 3, 4, 6, 13, 14, 15, 22];
+        // Itens financeiros do checklist ESTADUAL; no federal a correspondência ainda não foi definida.
+        $financialItems = Accountability::sphereOf($accountability) === Sphere::Estadual ? [1, 2, 3, 4, 6, 13, 14, 15, 22] : [];
         $deadlineTs     = ! empty($accountability['deadline'])
             ? strtotime((string) $accountability['deadline'] . ' 23:59:59')
             : false;
