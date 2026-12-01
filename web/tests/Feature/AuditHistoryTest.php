@@ -1,0 +1,113 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AccountabilityHistory;
+use App\Services\AuditHistoryService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * Histórico de auditoria agrupado por prestação (/history) e trilha completa (/history/{id}).
+ */
+class AuditHistoryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_listagem_agrupa_por_prestacao_com_total_e_ultima_acao(): void
+    {
+        $admin = $this->makeUser('admin');
+        $user  = $this->makeUser('user');
+        $obra  = $this->makeAccountability(null, ['title' => 'Obra da Praça']);
+        $ponte = $this->makeAccountability(null, ['title' => 'Reforma da Ponte']);
+
+        AccountabilityHistory::log($obra->id, $user->id, 'Enviou o item 1');
+        AccountabilityHistory::log($ponte->id, $admin->id, 'Criou a prestação');
+        AccountabilityHistory::log($obra->id, $admin->id, 'Confirmou o item 1');
+
+        $summaries = app(AuditHistoryService::class)->summaries();
+
+        $this->assertCount(2, $summaries);
+        // Atividade mais recente primeiro.
+        $this->assertSame($obra->id, $summaries[0]->accountabilityId);
+        $this->assertSame(2, $summaries[0]->totalEntries);
+        $this->assertSame('Confirmou o item 1', $summaries[0]->lastEntry->action);
+        $this->assertSame($admin->name, $summaries[0]->lastEntry->userName);
+        $this->assertSame(1, $summaries[1]->totalEntries);
+
+        $this->loginAs($admin)
+            ->get('/history')
+            ->assertOk()
+            ->assertSee('Obra da Praça')
+            ->assertSee('Reforma da Ponte')
+            ->assertSee('/history/' . $obra->id, false)
+            ->assertSee('/history/' . $ponte->id, false)
+            ->assertDontSee('Enviou o item 1'); // ações antigas ficam só no detalhe
+    }
+
+    public function test_detalhe_mostra_todo_o_historico_somente_da_prestacao(): void
+    {
+        $admin = $this->makeUser('admin');
+        $obra  = $this->makeAccountability(null, ['title' => 'Obra da Praça']);
+        $outra = $this->makeAccountability(null, ['title' => 'Outra']);
+
+        for ($i = 1; $i <= 120; $i++) {
+            AccountabilityHistory::log($obra->id, $admin->id, "Ação número {$i}");
+        }
+        AccountabilityHistory::log($outra->id, $admin->id, 'Ação de outra prestação');
+
+        $response = $this->loginAs($admin)->get('/history/' . $obra->id);
+
+        $response->assertOk()
+            ->assertSee('Obra da Praça')
+            ->assertSee('120 registros de auditoria')
+            ->assertSee('Ação número 1<', false) // sem o limite de 100 da tela antiga
+            ->assertSee('Ação número 120')
+            ->assertDontSee('Ação de outra prestação')
+            ->assertSee('/accountability/' . $obra->id, false);
+
+        // Do mais recente para o mais antigo.
+        $response->assertSeeInOrder(['Ação número 120', 'Ação número 119', 'Ação número 1<'], false);
+    }
+
+    public function test_prestacao_excluida_continua_com_historico_visivel(): void
+    {
+        $admin = $this->makeUser('admin');
+        $acc   = $this->makeAccountability(null, ['title' => 'Prestação Removida']);
+        AccountabilityHistory::log($acc->id, $admin->id, 'Excluiu a prestação');
+        $acc->delete();
+
+        $this->loginAs($admin)->get('/history')
+            ->assertOk()
+            ->assertSee('Prestação Removida')
+            ->assertSee('Excluída');
+
+        $this->loginAs($admin)->get('/history/' . $acc->id)
+            ->assertOk()
+            ->assertSee('Excluiu a prestação')
+            ->assertDontSee('Abrir prestação');
+    }
+
+    public function test_prestacao_inexistente_retorna_404(): void
+    {
+        $this->loginAs($this->makeUser('admin'))->get('/history/999999')->assertNotFound();
+    }
+
+    public function test_prestacao_sem_registros_mostra_estado_vazio(): void
+    {
+        $acc = $this->makeAccountability(null, ['title' => 'Sem movimento']);
+
+        $this->loginAs($this->makeUser('admin'))->get('/history/' . $acc->id)
+            ->assertOk()
+            ->assertSee('Nenhuma movimentação registrada para esta prestação.');
+    }
+
+    public function test_usuario_comum_nao_acessa_historico(): void
+    {
+        $acc = $this->makeAccountability();
+        $this->loginAs($this->makeUser('user'));
+
+        $this->get('/history')->assertRedirect('/accountability');
+        $this->get('/history/' . $acc->id)->assertRedirect('/accountability');
+    }
+}

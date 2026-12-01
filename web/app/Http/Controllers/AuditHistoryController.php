@@ -2,48 +2,46 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Accountability;
-use App\Models\AccountabilityHistory;
-use App\Models\User;
-use Throwable;
+use App\Services\AuditHistoryService;
+use Illuminate\Contracts\View\View;
 
 class AuditHistoryController extends Controller
 {
-    public function index()
+    public function __construct(private readonly AuditHistoryService $auditHistory) {}
+
+    /**
+     * /history — uma linha por prestação, com o total de registros e a última movimentação.
+     */
+    public function index(): View
     {
-        $role = session('user_role') ?? session('role') ?? 'user';
-        $logs = [];
+        return view('audit_history.index', $this->layoutData() + [
+            'summaries' => $this->auditHistory->summaries(),
+        ]);
+    }
 
-        try {
-            $rawLogs = AccountabilityHistory::orderBy('id', 'desc')->limit(100)->get()->toArray();
+    /**
+     * /history/{id} — trilha completa de auditoria de uma prestação.
+     */
+    public function show(int $id): View
+    {
+        $trail = $this->auditHistory->trailFor($id);
+        abort_if($trail === null, 404);
 
-            $usersMap = [];
-            foreach (User::all() as $u) {
-                $usersMap[(int) $u->id] = $u->name;
-            }
+        return view('audit_history.show', $this->layoutData() + [
+            'trail' => $trail,
+        ]);
+    }
 
-            $accMap = [];
-            foreach (Accountability::withTrashed()->get() as $a) {
-                $accMap[(int) $a->id] = $a->title;
-            }
-
-            foreach ($rawLogs as $row) {
-                $accId                       = (int) $row['accountability_id'];
-                $uid                         = (int) $row['user_id'];
-                $row['accountability_title'] = $accMap[$accId] ?? ('Prestação #' . $accId);
-                $row['user_name']            = $usersMap[$uid] ?? ('Usuário #' . $uid);
-                $logs[]                      = $row;
-            }
-        } catch (Throwable) {
-            $logs = [];
-        }
-
-        return view('audit_history.index', [
+    /**
+     * @return array<string, mixed>
+     */
+    private function layoutData(): array
+    {
+        return [
             'userName'  => session('user_name'),
             'username'  => session('username'),
             'userEmail' => session('user_email'),
-            'userRole'  => $role,
-            'logs'      => $logs,
-        ]);
+            'userRole'  => session('user_role') ?? session('role') ?? 'user',
+        ];
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Throwable;
 
@@ -17,6 +18,17 @@ class AccountabilityHistory extends Model
         'user_id',
         'status',
     ];
+
+    /** Prestação a que o registro pertence (inclui prestações excluídas, para preservar a trilha). */
+    public function accountability(): BelongsTo
+    {
+        return $this->belongsTo(Accountability::class, 'accountability_id')->withTrashed();
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
 
     /**
      * Registra uma ação no histórico de auditoria. Nunca lança exceção (falha de log não bloqueia a ação).

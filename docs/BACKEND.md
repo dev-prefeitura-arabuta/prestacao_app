@@ -67,7 +67,7 @@ flowchart LR
 | [`NotificationController`](../web/app/Http/Controllers/NotificationController.php) | JSON do sininho | 105 |
 | [`ReviewController`](../web/app/Http/Controllers/ReviewController.php) | Fila "Para avaliar" e pendências por pessoa | 65 |
 | [`LogsController`](../web/app/Http/Controllers/LogsController.php) | Visualizador de logs | 50 |
-| [`AuditHistoryController`](../web/app/Http/Controllers/AuditHistoryController.php) | Auditoria (últimos 100) | 45 |
+| [`AuditHistoryController`](../web/app/Http/Controllers/AuditHistoryController.php) | Auditoria agrupada por prestação + trilha completa; delega a [`AuditHistoryService`](../web/app/Services/AuditHistoryService.php) | 50 |
 | [`HomeController`](../web/app/Http/Controllers/HomeController.php) | Página inicial | 15 |
 
 ## 5. Services

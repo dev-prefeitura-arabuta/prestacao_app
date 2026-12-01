@@ -80,7 +80,8 @@ Legenda de acesso: **P** público · **S** qualquer usuário logado · **B** log
 |---|---|---|---|---|
 | GET | `/historico-anual` | `AnnualHistoryController@index` | AB | Cards por ano (`?year=` redireciona) |
 | GET | `/historico-anual/{year}` | `@showYear` | AB | Prestações finalizadas de um ano |
-| GET | `/history` | `AuditHistoryController@index` | AB | Últimos 100 registros de auditoria |
+| GET | `/history` | `AuditHistoryController@index` | AB | Uma linha por prestação (total de registros e última ação) |
+| GET | `/history/{id}` | `AuditHistoryController@show` | AB | Trilha completa de auditoria da prestação (inclui excluídas) |
 | GET | `/review` | `ReviewController@queue` | AB | Fila "Para avaliar" |
 | GET | `/pendencias` | `ReviewController@pendingByUser` | AB | Pendências por pessoa com link `wa.me` |
 | POST | `/accountability/{id}/confirm-sent` | `AccountabilityController@confirmAllSent` | AB | Confirma todos os enviados |
