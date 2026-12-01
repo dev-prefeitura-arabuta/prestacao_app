@@ -514,7 +514,7 @@ class SettingsController extends Controller
     {
         $force   = $request->boolean('force', false);
         $service = new OverdueWhatsappNotifierService();
-        $res     = $service->notifyOverdue(false, $force);
+        $res     = $service->notifyOverdue(false, $force, (int) session('user_id'));
 
         if ($res['candidates'] === 0) {
             return redirect('/settings?tab=whatsapp')->with(

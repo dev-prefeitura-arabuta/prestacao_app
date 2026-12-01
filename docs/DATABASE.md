@@ -127,7 +127,7 @@ Uma linha por (prestação, item), criada sob demanda com `updateOrCreate`. `sta
 
 ### 3.6 `public_accountability_history` — [`AccountabilityHistory`](../web/app/Models/AccountabilityHistory.php) (SoftDeletes)
 
-Trilha de auditoria: `accountability_id`, `user_id`, `status` (texto livre da ação, até 250 caracteres), timestamps. `log()` nunca lança exceção.
+Trilha de auditoria: `accountability_id` (indexado), `user_id` (`0` = ação automática do sistema, exibida como "Sistema (automático)"), `status` (TEXT, texto livre da ação, até 2000 caracteres), timestamps. `log()` nunca lança exceção, mas reporta a falha no log da aplicação. Registros antigos sem ação (bug do app mobile antigo, corrigido em `6e4f5a0`) foram preenchidos com "Ação não registrada (versão antiga do app mobile)". A cobrança de atraso por WhatsApp (agendada ou manual) também registra aqui, inclusive falhas de envio.
 
 ### 3.7 `admin_notifications` — [`AdminNotification`](../web/app/Models/AdminNotification.php)
 

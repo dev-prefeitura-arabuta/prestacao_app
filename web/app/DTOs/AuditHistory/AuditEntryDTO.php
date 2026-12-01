@@ -21,9 +21,20 @@ final readonly class AuditEntryDTO
     {
         return new self(
             id: (int) $row->id,
-            userName: $row->user?->name ?? ('Usuário #' . (int) $row->user_id),
+            userName: self::resolveUserName($row),
             action: (string) ($row->status ?? ''),
             createdAt: $row->created_at,
         );
+    }
+
+    private static function resolveUserName(AccountabilityHistory $row): string
+    {
+        if ($row->user !== null) {
+            return (string) $row->user->name;
+        }
+
+        $userId = (int) $row->user_id;
+
+        return $userId === AccountabilityHistory::SYSTEM_USER_ID ? 'Sistema (automático)' : 'Usuário #' . $userId;
     }
 }

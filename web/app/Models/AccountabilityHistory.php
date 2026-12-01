@@ -30,8 +30,15 @@ class AccountabilityHistory extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    /** user_id usado em ações automáticas (agendador/comandos), sem usuário logado. */
+    public const SYSTEM_USER_ID = 0;
+
+    /** Limite do texto da ação (coluna TEXT; o limite só protege contra textos absurdos). */
+    public const MAX_ACTION_LENGTH = 2000;
+
     /**
-     * Registra uma ação no histórico de auditoria. Nunca lança exceção (falha de log não bloqueia a ação).
+     * Registra uma ação no histórico de auditoria. Nunca lança exceção (falha de log não bloqueia a ação),
+     * mas a falha é enviada ao log da aplicação para não sumir silenciosamente.
      */
     public static function log(int $accountabilityId, int $userId, string $statusText): void
     {
@@ -39,10 +46,10 @@ class AccountabilityHistory extends Model
             self::create([
                 'accountability_id' => $accountabilityId,
                 'user_id'           => $userId,
-                'status'            => mb_substr($statusText, 0, 250),
+                'status'            => mb_substr($statusText, 0, self::MAX_ACTION_LENGTH),
             ]);
-        } catch (Throwable) {
-            // Ignora falha de log
+        } catch (Throwable $e) {
+            report($e);
         }
     }
 }

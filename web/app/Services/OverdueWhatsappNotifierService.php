@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Accountability;
+use App\Models\AccountabilityHistory;
 use App\Models\AccountabilityItemStatus;
 use App\Models\User;
 use App\Models\UserAccountabilityPermission;
@@ -24,8 +25,10 @@ class OverdueWhatsappNotifierService
      *   previews: array<int, array<string, mixed>>,
      *   errors: array<int, string>
      * }
+     *
+     * @param int|null $triggeredByUserId Admin que disparou manualmente; null = execução automática (agendador).
      */
-    public function notifyOverdue(bool $dryRun = false, bool $force = false): array
+    public function notifyOverdue(bool $dryRun = false, bool $force = false, ?int $triggeredByUserId = null): array
     {
         $today = date('Y-m-d');
 
@@ -146,6 +149,8 @@ class OverdueWhatsappNotifierService
                         $ok ? 'sent' : 'failed',
                         $ok ? null : (string) ($sendRes['error'] ?? 'Falha no envio')
                     );
+
+                    $this->logAudit($accId, $itemNum, $user['name'], $ok, $triggeredByUserId);
 
                     if ($ok) {
                         $result['sent']++;
@@ -407,6 +412,19 @@ class OverdueWhatsappNotifierService
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Registra a cobrança (enviada ou com falha) no histórico de auditoria da prestação.
+     */
+    private function logAudit(int $accId, int $itemNum, string $userName, bool $ok, ?int $triggeredByUserId): void
+    {
+        $origin = $triggeredByUserId === null ? 'automática' : 'manual';
+        $text   = $ok
+            ? "Cobrança {$origin} de atraso enviada por WhatsApp para {$userName} (Item {$itemNum})"
+            : "Falha na cobrança {$origin} de atraso por WhatsApp para {$userName} (Item {$itemNum})";
+
+        AccountabilityHistory::log($accId, $triggeredByUserId ?? AccountabilityHistory::SYSTEM_USER_ID, $text);
     }
 
     private function logNotification(
