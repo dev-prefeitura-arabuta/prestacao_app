@@ -115,4 +115,42 @@ class PendingByUserService
 
         return $result;
     }
+
+    /**
+     * Mensagem de cobrança (WhatsApp) com todas as pendências da pessoa, separadas em:
+     * - falta anexar: itens sem documento ou rejeitados (precisam de documento novo/corrigido);
+     * - falta enviar: já anexou, mas ainda não clicou em "Enviar".
+     *
+     * @param array{user: array{name: string}, items: array<int, array<string, mixed>>} $row Linha de build()
+     */
+    public function reminderText(array $row): string
+    {
+        $toAttach = [];
+        $toSubmit = [];
+        foreach ($row['items'] as $it) {
+            $isRejected = $it['status'] === 'rejeitado';
+            $line       = '• ' . $it['accountability_title'] . ' — Item ' . str_pad((string) $it['item_number'], 2, '0', STR_PAD_LEFT)
+                . ($isRejected ? ' (rejeitado, precisa corrigir)' : '')
+                . ($it['overdue'] ? ' (prazo vencido)' : '');
+
+            if ($it['has_files'] && ! $isRejected) {
+                $toSubmit[] = $line;
+            } else {
+                $toAttach[] = $line;
+            }
+        }
+
+        $sections = [];
+        if ($toAttach !== []) {
+            $sections[] = "📎 Falta anexar os documentos:\n" . implode("\n", $toAttach);
+        }
+        if ($toSubmit !== []) {
+            $sections[] = "📤 Documentos já anexados, falta clicar em \"Enviar\":\n" . implode("\n", $toSubmit);
+        }
+
+        return "Olá, {$row['user']['name']}! 👋\n\n"
+            . "Você possui itens pendentes nas prestações de contas.\n\n"
+            . implode("\n\n", $sections)
+            . "\n\nPor favor, acesse o sistema para concluir o envio. Obrigado!";
+    }
 }

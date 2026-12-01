@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Exceptions\ActionException;
 use App\Http\Controllers\AnnualHistoryController;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\UsersController;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
@@ -676,8 +675,8 @@ class MobileApiController extends Controller
 
     public function pendingByUser(PendingByUserService $pending)
     {
-        $rows = array_map(static function (array $row) {
-            $row['reminder_text'] = ReviewController::reminderText($row);
+        $rows = array_map(static function (array $row) use ($pending) {
+            $row['reminder_text'] = $pending->reminderText($row);
 
             return $row;
         }, $pending->build());

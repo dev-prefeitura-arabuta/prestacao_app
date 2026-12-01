@@ -247,6 +247,45 @@ class AdminReviewTest extends TestCase
         $this->assertSame(2, $rows[0]['overdue_count']);
     }
 
+    public function test_cobranca_separa_falta_anexar_de_falta_clicar_em_enviar(): void
+    {
+        $acc   = $this->makeAccountability([1, 2, 3, 4], ['title' => 'Obra Centro']);
+        $maria = $this->makeUser('user', [1, 2, 3, 4], ['name' => 'Maria', 'whatsapp' => '(11) 98765-4321']);
+        $this->makeAttachment($acc, 2, $maria);              // anexou, não enviou
+        $this->makeAttachment($acc, 3, $maria);              // rejeitado com anexo antigo
+        $this->setItemStatus($acc, 3, 'rejeitado');
+        $this->makeAttachment($acc, 4, $maria);              // já enviado: não é pendência
+        $this->setItemStatus($acc, 4, 'enviado');
+
+        $service = app(\App\Services\PendingByUserService::class);
+        $text    = $service->reminderText($service->build()[0]);
+
+        [$attach, $submit] = explode('falta clicar em "Enviar"', $text);
+        $this->assertStringContainsString('Falta anexar os documentos', $attach);
+        $this->assertStringContainsString('Item 01', $attach);
+        $this->assertStringContainsString('Item 03 (rejeitado, precisa corrigir)', $attach);
+        $this->assertStringNotContainsString('Item 02', $attach);
+        $this->assertStringContainsString('Item 02', $submit);
+        $this->assertStringNotContainsString('Item 04', $text);
+
+        // A tela web e a API mobile usam a mesma mensagem.
+        $this->loginAs($this->makeUser('admin'))->get('/pendencias')
+            ->assertSee(rawurlencode($text), false);
+    }
+
+    public function test_cobranca_sem_itens_anexados_nao_mostra_secao_de_enviar(): void
+    {
+        $acc = $this->makeAccountability([1], ['title' => 'Obra Norte']);
+        $this->makeUser('user', [1], ['name' => 'João']);
+
+        $service = app(\App\Services\PendingByUserService::class);
+        $text    = $service->reminderText($service->build()[0]);
+
+        $this->assertStringContainsString('Falta anexar os documentos', $text);
+        $this->assertStringNotContainsString('falta clicar em "Enviar"', $text);
+        $this->assertStringContainsString('Obra Norte — Item 01', $text);
+    }
+
     public function test_usuario_comum_nao_acessa_ferramentas_do_admin(): void
     {
         $acc = $this->makeAccountability([1]);
