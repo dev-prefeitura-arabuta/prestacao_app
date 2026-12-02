@@ -35,6 +35,7 @@ class AccountabilitySubmissionService
         if ($acc === null) {
             throw ActionException::notFound('Prestação de contas não encontrada.');
         }
+        AttachmentService::assertOpenForUser($acc);
 
         $enabled = array_map('intval', array_keys(Accountability::getEnabledItemsForAccountability($acc->toArray())));
         $allowed = array_values(array_intersect($actor->allowedItems($acc->sphere), $enabled));
@@ -51,6 +52,57 @@ class AccountabilitySubmissionService
             ->all();
 
         return ['accountability' => $acc, 'enabled' => $enabled, 'allowed' => $allowed, 'with_files' => $withFiles];
+    }
+
+    /**
+     * Envio de um único item para análise (Web). Mesmas regras do envio da prestação:
+     * prestação existente, ativa (não pausada nem finalizada), item habilitado e permitido,
+     * com anexo e ainda não confirmado.
+     *
+     * @return array{accountability: Accountability, attachments: int}
+     *
+     * @throws ActionException
+     */
+    public function submitItem(Actor $actor, int $accountabilityId, int $itemNumber): array
+    {
+        $actor->assertCanWrite();
+        $ctx = $this->context($actor, $accountabilityId);
+        $acc = $ctx['accountability'];
+
+        if (! in_array($itemNumber, $ctx['enabled'], true)) {
+            throw new ActionException('Item inválido.');
+        }
+        if (! in_array($itemNumber, $ctx['allowed'], true)) {
+            throw ActionException::forbidden('Você não tem permissão para enviar este item.');
+        }
+
+        $current = AccountabilityItemStatus::where('accountability_id', $accountabilityId)
+            ->where('item_number', $itemNumber)
+            ->value('status');
+        if ($current === 'confirmado') {
+            throw ActionException::forbidden('Este item já foi confirmado pelo administrador.');
+        }
+
+        $attCount = AccountabilityAttachment::where('accountability_id', $accountabilityId)
+            ->where('item_number', $itemNumber)
+            ->count();
+        if ($attCount === 0) {
+            throw new ActionException('Anexe pelo menos um arquivo neste item antes de clicar em Enviar.');
+        }
+
+        AccountabilityItemStatus::setStatus($accountabilityId, $itemNumber, 'enviado', $actor->id);
+        AccountabilityHistory::log($accountabilityId, $actor->id, "Enviou o Item {$itemNumber} com {$attCount} anexo(s) para análise");
+
+        $title  = (string) ($acc->title ?: "Prestação #{$accountabilityId}");
+        $numPad = str_pad((string) $itemNumber, 2, '0', STR_PAD_LEFT);
+        AdminNotification::notifyAdmins(
+            "Item {$numPad} enviado",
+            "{$actor->name} enviou o Item {$numPad} ({$attCount} anexo(s)) na prestação \"{$title}\".",
+            $accountabilityId,
+            $actor->name
+        );
+
+        return ['accountability' => $acc, 'attachments' => $attCount];
     }
 
     /**

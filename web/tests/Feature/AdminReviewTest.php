@@ -238,9 +238,12 @@ class AdminReviewTest extends TestCase
             ->assertSee('Prestacao Junho')
             ->assertSee('https://wa.me/5511987654321', false)
             ->assertDontSee('Prestacao Pausada')
-            ->assertDontSee('Sem Itens');
+            ->assertDontSee('Sem Itens')
+            ->assertSee('id="ppTable"', false)
+            ->assertSee('data-overdue="2"', false)
+            ->assertSee('id="fSearch"', false);
 
-        $rows = app(\App\Services\PendingByUserService::class)->build();
+        $rows = app(\App\Services\PendingByUserService::class)->build(\App\Support\ActiveSphere::current());
         $this->assertCount(1, $rows);
         $this->assertSame([1, 3], array_column($rows[0]['items'], 'item_number'));
         $this->assertSame(['prazo_vencido', 'rejeitado'], array_column($rows[0]['items'], 'status'));
@@ -258,7 +261,7 @@ class AdminReviewTest extends TestCase
         $this->setItemStatus($acc, 4, 'enviado');
 
         $service = app(\App\Services\PendingByUserService::class);
-        $text    = $service->reminderText($service->build()[0]);
+        $text    = $service->reminderText($service->build(\App\Support\ActiveSphere::current())[0]);
 
         [$attach, $submit] = explode('falta clicar em "Enviar"', $text);
         $this->assertStringContainsString('Falta anexar os documentos', $attach);
@@ -279,7 +282,7 @@ class AdminReviewTest extends TestCase
         $this->makeUser('user', [1], ['name' => 'João']);
 
         $service = app(\App\Services\PendingByUserService::class);
-        $text    = $service->reminderText($service->build()[0]);
+        $text    = $service->reminderText($service->build(\App\Support\ActiveSphere::current())[0]);
 
         $this->assertStringContainsString('Falta anexar os documentos', $text);
         $this->assertStringNotContainsString('falta clicar em "Enviar"', $text);

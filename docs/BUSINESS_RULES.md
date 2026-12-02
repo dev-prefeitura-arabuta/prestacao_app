@@ -153,3 +153,13 @@ Ver [USER_PERMISSIONS.md](USER_PERMISSIONS.md). Regras de dados:
 | Alerta de atraso | WhatsApp | Responsáveis por itens `pendente/rejeitado/prazo_vencido` em prestações vencidas | Diário 08:00 ou manual; 1 aviso por usuário/item/dia (salvo `--force`) |
 
 Texto da cobrança agrupada (`ReviewController::reminderText`): lista "• Prestação — Item NN (rejeitado…)(prazo vencido)". O alerta de atraso ([`OverdueWhatsappNotifierService`](../web/app/Services/OverdueWhatsappNotifierService.php)) ajusta gênero do nome e do item no texto e inclui o link do portal (`APP_URL`).
+
+## 12. Atualizações de 02/12/2026 (resumo)
+
+> Regras introduzidas depois da redação deste documento. Detalhes, critérios de aceite e decisões em aberto em [REQUIREMENTS.md](REQUIREMENTS.md).
+
+- **Esferas Estadual/Federal**: toda prestação tem `sphere` (padrão `estadual`). As permissões de usuário passam a ser **por item e por esfera**. Web: esfera escolhida na sidebar (sessão); app: cabeçalho `X-Sphere`. Listas, fila, pendências, históricos e auditoria mostram só a esfera ativa; o detalhe usa a esfera da prestação.
+- **Catálogo de checklist** (`accountability_checklist_items`): substitui a lista fixa de 24 itens das seções 1 e 5. Admin edita no web (`/checklist-items`). Número do item é imutável; item em uso por qualquer prestação da esfera (inclusive excluída) não pode ser removido; remover apaga as permissões do item. Renomear afeta também prestações já existentes. Sem itens na esfera, não é possível criar prestação.
+- **Visualizador** (`role = 'viewer'`): vê tudo como o admin e não grava nada (middleware `readonly` na web e na API). Exceções: trocar esfera, notificações, assistente documental e o próprio perfil. Não aparece em Pendências e não recebe notificações (`businessAdmins` só inclui `admin`).
+- **Fotos geolocalizadas**: fotos da câmera do app exigem GPS; o servidor grava `latitude/longitude/location_accuracy` e carimba data/hora, coordenadas e endereço na imagem (sobrescreve o arquivo). Coordenada fora da faixa → 422. Galeria, arquivos e uploads web ficam sem localização.
+- **Impressão da auditoria**: `GET /history/{id}/print` (admin e visualizador), registros em ordem cronológica.

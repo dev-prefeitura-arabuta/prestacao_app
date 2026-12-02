@@ -15,13 +15,14 @@ class NotificationController extends Controller
         $role   = Role::effectiveFromSession();
         $userId = (int) session('user_id');
 
-        if ($role !== 'admin' || $userId <= 0) {
-            return response()->json(['success' => false, 'error' => 'Acesso restrito a administradores.'], 403);
+        if ($userId <= 0 || session('is_developer')) {
+            return response()->json(['success' => false, 'error' => 'Notificações indisponíveis para esta conta.'], 403);
         }
 
         try {
-            $user    = User::find($userId);
-            $enabled = $user === null || $user->notifications_enabled === null
+            $user = User::find($userId);
+            // Pausar alertas é opção só do administrador; usuário comum sempre recebe as cobranças
+            $enabled = $role !== 'admin' || $user === null || $user->notifications_enabled === null
                 ? true
                 : (bool) $user->notifications_enabled;
 

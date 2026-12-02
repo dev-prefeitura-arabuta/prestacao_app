@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Sphere;
 use App\Models\Accountability;
 use App\Models\AccountabilityAttachment;
 use App\Models\AccountabilityItemStatus;
@@ -84,7 +85,9 @@ class MobileApiTest extends TestCase
         $this->getJson('/api/mobile/users', $headers)->assertForbidden();
         $this->postJson('/api/mobile/accountabilities', ['title' => 'Hack'], $headers)->assertForbidden();
         $this->getJson('/api/mobile/settings-summary', $headers)->assertForbidden();
-        $this->getJson('/api/mobile/notifications', $headers)->assertForbidden();
+        // Sininho é liberado (cobranças recebidas), mas pausar os avisos continua só para admin
+        $this->getJson('/api/mobile/notifications', $headers)->assertOk();
+        $this->postJson('/api/mobile/notifications/toggle', ['enabled' => false], $headers)->assertForbidden();
         $this->assertSame(0, Accountability::count());
     }
 
@@ -182,6 +185,72 @@ class MobileApiTest extends TestCase
         ], $headers)->assertForbidden();
 
         $this->assertSame(0, AccountabilityAttachment::count());
+    }
+
+    // ---------- Foto geolocalizada: carimbo de data/hora e posição ----------
+
+    private function whitePhoto(): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'foto');
+        $img  = imagecreatetruecolor(800, 600);
+        imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
+        imagejpeg($img, $path, 90);
+
+        return new UploadedFile($path, 'foto.jpg', 'image/jpeg', null, true);
+    }
+
+    /** Brilho médio (0-255) de um pixel da imagem gravada. */
+    private function brightnessAt(AccountabilityAttachment $att, int $x, int $y): int
+    {
+        $img = imagecreatefromjpeg(storage_path('app/' . $att->file_path));
+        $rgb = imagecolorat($img, $x, $y);
+
+        return (int) ((($rgb >> 16) & 0xFF) + (($rgb >> 8) & 0xFF) + ($rgb & 0xFF)) / 3;
+    }
+
+    public function test_foto_com_localizacao_recebe_carimbo_na_imagem(): void
+    {
+        if (! function_exists('imagettftext')) {
+            $this->markTestSkipped('GD com FreeType indisponível.');
+        }
+        $this->useTempStorage();
+        $acc     = $this->makeAccountability([1]);
+        $headers = $this->mobileHeaders($this->makeUser('user', [1]));
+        $url     = '/api/mobile/accountabilities/' . $acc->id . '/upload/1';
+
+        $this->post($url, [
+            'file'              => $this->whitePhoto(),
+            'latitude'          => '-23.5505199',
+            'longitude'         => '-46.6333094',
+            'location_accuracy' => '8',
+            'captured_at'       => '2026-12-02T11:14:05-03:00',
+            'location_address'  => 'Rua Quinze de Novembro, 120 - Centro, São Paulo - SP',
+        ], $headers)->assertOk()->assertJsonPath('attachment.latitude', -23.5505199);
+
+        $att = AccountabilityAttachment::firstOrFail();
+        $this->assertLessThan(150, $this->brightnessAt($att, 2, 598), 'faixa escura no rodapé');
+        $this->assertGreaterThan(240, $this->brightnessAt($att, 400, 10), 'resto da foto intacto');
+        $this->assertSame(filesize(storage_path('app/' . $att->file_path)), (int) $att->file_size);
+    }
+
+    public function test_foto_sem_localizacao_nao_e_carimbada(): void
+    {
+        $this->useTempStorage();
+        $acc = $this->makeAccountability([1]);
+        $this->post('/api/mobile/accountabilities/' . $acc->id . '/upload/1', ['file' => $this->whitePhoto()], $this->mobileHeaders($this->makeUser('user', [1])))
+            ->assertOk();
+
+        $this->assertGreaterThan(240, $this->brightnessAt(AccountabilityAttachment::firstOrFail(), 2, 598));
+    }
+
+    public function test_hora_da_captura_no_futuro_usa_a_hora_do_servidor(): void
+    {
+        $lines = \App\Support\PhotoStamp::lines(
+            ['latitude' => 1.0, 'longitude' => 2.0, 'accuracy' => null],
+            \App\Support\PhotoStamp::parseCapturedAt('2099-01-01T00:00:00-03:00')
+        );
+        $this->assertStringNotContainsString('2099', $lines[0]);
+        $this->assertSame('Lat 1.000000  Long 2.000000', $lines[1]);
     }
 
     // ---------- Fila offline: reenvio com o mesmo identificador ----------
@@ -301,11 +370,53 @@ class MobileApiTest extends TestCase
         ], $headers)->assertStatus(422);
 
         $this->postJson('/api/mobile/users/' . $user->id, [
+            'whatsapp' => '(49) 99999-0000',
             'name' => 'Editado App', 'email' => $user->email, 'role' => 'user', 'allowed_items' => [3, 4],
         ], $headers)->assertOk();
 
         $this->assertSame('Editado App', $user->fresh()->name);
-        $this->assertEqualsCanonicalizing([3, 4], UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id));
+        $this->assertEqualsCanonicalizing([3, 4], UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id, Sphere::Estadual));
+
+        // App novo: permissões por esfera (a lista simples acima vale só para o Estadual)
+        $this->getJson('/api/mobile/users/' . $user->id, $headers)
+            ->assertJsonPath('data.allowed_items_by_sphere.estadual', [3, 4])
+            ->assertJsonPath('data.allowed_items_by_sphere.federal', [])
+            ->assertJsonCount(24, 'data.catalogs.federal');
+        $this->postJson('/api/mobile/users/' . $user->id, [
+            'whatsapp' => '(49) 99999-0000',
+            'name' => 'Editado App', 'email' => $user->email, 'role' => 'user',
+            'allowed_items' => ['estadual' => [3], 'federal' => [5, 6]],
+        ], $headers)->assertOk();
+        $this->assertSame([3], UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id, Sphere::Estadual));
+        $this->assertSame([5, 6], UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id, Sphere::Federal));
+    }
+
+    public function test_esfera_escolhida_no_app_separa_as_prestacoes(): void
+    {
+        $headers  = $this->mobileHeaders($this->makeUser('admin'));
+        $federal  = $headers + ['X-Sphere' => 'federal'];
+
+        $idEst = $this->postJson('/api/mobile/accountabilities', ['title' => 'Estadual App'], $headers)->assertCreated()->json('data.id');
+        $idFed = $this->postJson('/api/mobile/accountabilities', ['title' => 'Federal App', 'enabled_items' => [1, 99]], $federal)
+            ->assertCreated()->json('data.id');
+
+        $this->assertSame('estadual', Accountability::findOrFail($idEst)->sphere->value);
+        $this->assertSame('federal', Accountability::findOrFail($idFed)->sphere->value);
+        $this->assertSame([1], json_decode((string) Accountability::findOrFail($idFed)->enabled_items, true));
+
+        $this->getJson('/api/mobile/accountabilities', $federal)
+            ->assertOk()->assertJsonPath('sphere', 'federal')
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $idFed);
+        $this->getJson('/api/mobile/accountabilities', $headers)
+            ->assertJsonPath('sphere', 'estadual')
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $idEst);
+
+        $this->getJson('/api/mobile/accountabilities/' . $idFed, $headers)->assertOk()->assertJsonPath('data.sphere', 'federal');
+        $this->getJson('/api/mobile/checklist-items', $federal)->assertOk()->assertJsonPath('sphere', 'federal')->assertJsonCount(24, 'data');
+        $this->getJson('/api/mobile/review-queue', $federal)->assertOk();
+        $this->getJson('/api/mobile/pending-by-user', $federal)->assertOk();
+        $this->getJson('/api/mobile/annual-history', $federal)->assertOk();
+        $this->getJson('/api/mobile/audit-history', $federal)->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_cobranca_whatsapp_gera_link_quando_api_inativa(): void

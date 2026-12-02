@@ -1,17 +1,17 @@
 # Banco de Dados
 
-> Fonte: [`web/database/migrations/`](../web/database/migrations/) (14 migrações) e [`web/app/Models/`](../web/app/Models/) (13 models). O banco de produção é MySQL (README); o `.env.example` e os testes usam SQLite.
+> Fonte: [`web/database/migrations/`](../web/database/migrations/) (24 migrações) e [`web/app/Models/`](../web/app/Models/). O banco de produção é MySQL (README); o `.env.example` e os testes usam SQLite.
 
 ## 1. Visão geral
 
-**20 tabelas**: 14 da aplicação + 6 de infraestrutura do Laravel.
+**22 tabelas**: 16 da aplicação + 6 de infraestrutura do Laravel.
 
 Características gerais:
 
-- **Sem chaves estrangeiras** declaradas: os relacionamentos existem só por convenção de colunas (`*_id`) e são resolvidos em PHP. Os models não definem relações Eloquent (`hasMany`, `belongsTo`).
+- **Sem chaves estrangeiras** declaradas: os relacionamentos existem só por convenção de colunas (`*_id`) e são resolvidos em PHP. Os models não definem relações Eloquent (`hasMany`, `belongsTo`). Ver a seção 7 (recomendação BUS-10).
 - Várias migrações são **idempotentes** (`Schema::hasTable` / `hasColumn`), porque as tabelas principais vieram de um sistema anterior (prefixo `public_accountability*`, padrão CodeIgniter).
 - Timestamps são gravados manualmente em várias tabelas (`$timestamps = false` + `created_at` preenchido no código).
-- Os 24 itens do checklist **não estão no banco**: são uma lista fixa em `Accountability::getItems()`.
+- Os itens do checklist ficam no catálogo `accountability_checklist_items`, por esfera (`estadual`/`federal`), desde `2026_12_02_000001`. Status, anexos e permissões apontam para o **número** do item.
 
 ## 2. Diagrama entidade-relacionamento
 
@@ -23,6 +23,7 @@ erDiagram
     users ||--o{ admin_notifications : "recebe"
     users ||--o{ password_reset_tokens : "solicita"
     users ||--o{ whatsapp_overdue_notifications : "é avisado"
+    users ||--o{ mobile_tokens : "sessões do app"
     public_accountability ||--o{ public_accountability_attachments : "possui"
     public_accountability ||--o{ public_accountability_item_statuses : "status por item"
     public_accountability ||--o{ public_accountability_history : "auditoria"
@@ -77,7 +78,15 @@ erDiagram
     user_accountability_permissions {
         int id PK
         int user_id
+        string sphere
         int item_number
+    }
+    mobile_tokens {
+        bigint id PK
+        bigint user_id
+        char token_hash UK
+        timestamp expires_at
+        timestamp last_used_at
     }
 ```
 
@@ -115,19 +124,19 @@ Escopos: `businessAdmins()` (admin e não desenvolvedor), `visibleTo($viewerIsDe
 
 ### 3.3 `public_accountability_attachments` — [`AccountabilityAttachment`](../web/app/Models/AccountabilityAttachment.php)
 
-`accountability_id`, `item_number`, `user_id` (quem enviou), `client_upload_id` (string 64, **único**, só mobile), `original_name`, `file_name` (gerado: `time()_hex.ext`), `file_path` (`uploads/accountability/{id}/item_{n}/...`), `file_ext`, `file_size`, `created_at`. Índice `(accountability_id, item_number)`.
+`accountability_id`, `item_number`, `user_id` (quem enviou), `client_upload_id` (string 64, **único**, só mobile), `original_name`, `file_name` (gerado: `time()_hex.ext`), `file_path` (`uploads/accountability/{id}/item_{n}/...`), `file_ext`, `file_size`, `latitude`/`longitude` (decimal 10,7) e `location_accuracy` (metros) — só fotos da câmera do app, `created_at`. Índices `(accountability_id, item_number)` e `user_id`.
 
 ### 3.4 `public_accountability_item_statuses` — [`AccountabilityItemStatus`](../web/app/Models/AccountabilityItemStatus.php)
 
-Uma linha por (prestação, item), criada sob demanda com `updateOrCreate`. `status` ∈ `pendente`, `enviado`, `confirmado`, `rejeitado`, `prazo_vencido`. `rejection_reason` só é mantido quando `rejeitado`. `updated_by`, `updated_at`. Sem índice único (a unicidade depende do `updateOrCreate`).
+Uma linha por (prestação, item), criada sob demanda com `updateOrCreate`. `status` ∈ `pendente`, `enviado`, `confirmado`, `rejeitado`, `prazo_vencido`. `rejection_reason` só é mantido quando `rejeitado`. `updated_by`, `updated_at`. **Índice único** `item_statuses_accountability_item_unique` em `(accountability_id, item_number)` (BUS-09, migração `2026_12_02_000006`, que antes removeu duplicatas mantendo a linha mais recente). Com o índice, o `updateOrCreate` fica seguro em requisições simultâneas (o Laravel trata a violação de unicidade e relê a linha).
 
 ### 3.5 `user_accountability_permissions` — [`UserAccountabilityPermission`](../web/app/Models/UserAccountabilityPermission.php)
 
-`user_id`, `item_number` (1–24), `created_at`. Permissão é **por item do checklist, global** (vale para todas as prestações). `syncUserPermissions` apaga e recria.
+`user_id`, `sphere`, `item_number`, `created_at`. Permissão é **por item do checklist e por esfera, global** (vale para todas as prestações da esfera; a tabela não tem `accountability_id`). `syncUserPermissions` apaga e recria. **Índice único** `user_permissions_user_sphere_item_unique` em `(user_id, sphere, item_number)` (BUS-09, `2026_12_02_000006`, com deduplicação prévia mantendo o maior `id`). Os índices antigos `user_id_item_number` e `user_permissions_user_sphere_index` ficaram redundantes, mas foram mantidos.
 
 ### 3.6 `public_accountability_history` — [`AccountabilityHistory`](../web/app/Models/AccountabilityHistory.php) (SoftDeletes)
 
-Trilha de auditoria: `accountability_id` (indexado), `user_id` (`0` = ação automática do sistema, exibida como "Sistema (automático)"), `status` (TEXT, texto livre da ação, até 2000 caracteres), timestamps. `log()` nunca lança exceção, mas reporta a falha no log da aplicação. Registros antigos sem ação (bug do app mobile antigo, corrigido em `6e4f5a0`) foram preenchidos com "Ação não registrada (versão antiga do app mobile)". A cobrança de atraso por WhatsApp (agendada ou manual) também registra aqui, inclusive falhas de envio.
+Trilha de auditoria: `accountability_id` (indexado), `user_id` (indexado; `0` = ação automática do sistema, exibida como "Sistema (automático)"), `status` (TEXT, texto livre da ação, até 2000 caracteres), timestamps. `log()` nunca lança exceção, mas reporta a falha no log da aplicação. Registros antigos sem ação (bug do app mobile antigo, corrigido em `6e4f5a0`) foram preenchidos com "Ação não registrada (versão antiga do app mobile)". A cobrança de atraso por WhatsApp (agendada ou manual) também registra aqui, inclusive falhas de envio.
 
 ### 3.7 `admin_notifications` — [`AdminNotification`](../web/app/Models/AdminNotification.php)
 
@@ -136,6 +145,21 @@ Trilha de auditoria: `accountability_id` (indexado), `user_id` (`0` = ação aut
 ### 3.8 `password_reset_tokens` — [`PasswordResetToken`](../web/app/Models/PasswordResetToken.php)
 
 Estrutura própria (não é a do Laravel): `user_id`, `email`, `token_hash` (SHA-256 do código, único), `expires_at` (+90 s), `used_at`, `created_at`.
+
+### 3.8.1 `mobile_tokens` — tokens do app mobile (WEB-01 / SEC-05)
+
+Criada em `2026_12_02_000007`. Substitui o armazenamento dos tokens no cache (que `cache:clear` apagava) e permite revogar todos os tokens de um usuário (troca/redefinição de senha). Usada pelo `MobileTokenService`.
+
+| Coluna | Tipo | Regras |
+|---|---|---|
+| `id` | bigIncrements | |
+| `user_id` | unsignedBigInteger, indexado | Sem FK (`users.id` é INT legado; sem FKs no projeto) |
+| `token_hash` | char(64) **único** | SHA-256 do token; o token em claro só existe no aparelho |
+| `expires_at` | timestamp, indexado | `DEFAULT CURRENT_TIMESTAMP` só para o MySQL não aplicar `ON UPDATE` automático; o código sempre informa o valor |
+| `last_used_at` | timestamp null | |
+| `created_at`, `updated_at` | timestamp null | |
+
+Tokens vencidos devem ser apagados periodicamente pelo código (`where expires_at < now()`), usando o índice de `expires_at`.
 
 ### 3.9 Configurações
 
@@ -160,7 +184,7 @@ A configuração de IA **não está no banco**: fica em `storage/app/ollama_conf
 | Tabela | Uso |
 |---|---|
 | `sessions` | Sessões web (`SESSION_DRIVER=database`, 120 min) |
-| `cache`, `cache_locks` | Cache (`CACHE_STORE=database`). **Guarda os tokens do app mobile** (`mobile_token_<sha256>`) e contadores de tentativa |
+| `cache`, `cache_locks` | Cache (`CACHE_STORE=database`). Contadores de tentativa. Os tokens do app mobile (`mobile_token_<sha256>`) ficavam aqui; passam para `mobile_tokens` quando o `MobileTokenService` for migrado |
 | `jobs`, `job_batches`, `failed_jobs` | Fila (`QUEUE_CONNECTION=database`). Nenhum Job é definido no código |
 
 ## 5. Armazenamento de arquivos (fora do banco)
@@ -182,3 +206,24 @@ A exclusão de prestação é lógica: os arquivos permanecem no disco.
 | [`DatabaseSeeder`](../web/database/seeders/DatabaseSeeder.php) | Ponto de entrada |
 | [`AccountabilitySeeder`](../web/database/seeders/AccountabilitySeeder.php) | Cria 1 admin e 4 usuários de exemplo com permissões por item (todos com a mesma **senha padrão fraca**), as configurações gerais, prestações de exemplo com histórico e lançamentos de planilha |
 | [`ClearSpreadsheetsSeeder`](../web/database/seeders/ClearSpreadsheetsSeeder.php) | Limpa lançamentos da planilha |
+
+## 7. Integridade referencial (BUS-10) — recomendação
+
+Não há chaves estrangeiras, e **nenhuma foi adicionada**: as tabelas principais vieram do sistema legado e podem ter registros órfãos (anexos/históricos de usuários ou prestações excluídos), o que faria um `ALTER TABLE ... ADD FOREIGN KEY` falhar no deploy em MySQL. Além disso, `users.id`/`public_accountability.id` são `INT UNSIGNED` e algumas colunas novas são `BIGINT` (o MySQL exige tipos iguais).
+
+Feito (`2026_12_02_000008`): índices em `user_id` de `public_accountability_attachments` e `public_accountability_history`, as duas colunas de junção com `users` que não tinham índice. As demais colunas filtradas pelos Services já tinham índice (`accountability_id` em anexos, status, histórico, planilha, extrações de IA e notificações; `user_id` em notificações e tokens).
+
+Recomendação, se um dia quiser FKs:
+
+1. Medir órfãos em produção, por exemplo:
+   `SELECT COUNT(*) FROM public_accountability_attachments a LEFT JOIN users u ON u.id = a.user_id WHERE u.id IS NULL;`
+   (repetir para `history.user_id`, `item_statuses.accountability_id`, `attachments.accountability_id`, `user_accountability_permissions.user_id`).
+2. Decidir o destino dos órfãos (manter para auditoria é o mais provável: histórico com `user_id = 0` é intencional — "Sistema" — e **não** pode ter FK).
+3. Preferir checagens no código ao excluir usuário (apagar permissões e tokens; manter anexos/histórico) a FKs com `ON DELETE CASCADE`, que apagariam trilha de auditoria.
+4. Prestações usam exclusão lógica (`deleted_at`), então FKs para `public_accountability` não protegem nada no uso normal.
+
+## 8. Notas de deploy (MySQL)
+
+- `2026_12_02_000006` remove duplicatas antes de criar os índices únicos; o DDL do MySQL não é transacional. Rodar com o sistema em manutenção (`php artisan down`) evita que uma gravação simultânea crie nova duplicata entre a limpeza e o `CREATE UNIQUE INDEX`; se isso acontecer, basta rodar `migrate` de novo (a migração é idempotente). Recomenda-se backup antes.
+- `2026_12_02_000006`, `000007` e `000008` checam se o índice/tabela já existe (por nome ou pelas mesmas colunas) e podem ser reexecutadas.
+

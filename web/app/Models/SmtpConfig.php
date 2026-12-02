@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\LegacySecret;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
 class SmtpConfig extends Model
@@ -22,4 +24,10 @@ class SmtpConfig extends Model
         'smtp_verify_ssl',
         'status',
     ];
+
+    /** SEC-08: gravado criptografado; registros antigos em texto puro continuam legíveis. */
+    protected function smtpPassword(): Attribute
+    {
+        return LegacySecret::attribute();
+    }
 }

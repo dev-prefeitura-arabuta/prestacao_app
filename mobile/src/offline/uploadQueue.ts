@@ -1,6 +1,7 @@
 import { File } from 'expo-file-system';
 import { ApiError, apiUploadAttachment, isNetworkError } from '../api';
 import { OFFLINE_SUPPORTED, deleteQuietly, ensureDir, readJsonFile, writeJsonFile } from './fileStore';
+import type { PhotoLocation } from '../utils/pickImage';
 
 /**
  * Fila de anexos aguardando conexão.
@@ -28,6 +29,8 @@ export interface PendingUpload {
   /** Nome da cópia local do arquivo dentro de upload-queue/ */
   dataFile: string;
   createdAt: string;
+  /** Posição GPS da foto (fotos da câmera). */
+  location?: PhotoLocation;
   attempts: number;
   /** pending = tenta de novo sozinho; failed = recusado pelo servidor, aguarda o usuário remover */
   status: PendingStatus;
@@ -107,6 +110,7 @@ export async function enqueueUpload(params: {
   accountabilityTitle: string;
   itemNumber: number;
   file: { uri: string; name: string; mimeType?: string };
+  location?: PhotoLocation;
 }): Promise<PendingUpload> {
   if (!OFFLINE_SUPPORTED) {
     throw new Error('Envio offline não disponível nesta plataforma.');
@@ -128,6 +132,7 @@ export async function enqueueUpload(params: {
     mimeType,
     dataFile,
     createdAt: new Date().toISOString(),
+    location: params.location,
     attempts: 0,
     status: 'pending',
   };
@@ -190,7 +195,8 @@ async function doFlush(token: string, userId: number): Promise<FlushResult> {
         entry.accountabilityId,
         entry.itemNumber,
         { uri: local.uri, name: entry.name, mimeType: entry.mimeType },
-        entry.id
+        entry.id,
+        entry.location
       );
       removePendingUpload(entry);
       result.sent++;

@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { isNetworkError } from '../api';
+import { getSphere, isNetworkError } from '../api';
 import { OFFLINE_SUPPORTED, ensureDir, readJsonFile, safeFileName, writeJsonFile } from './fileStore';
 
 /**
@@ -20,8 +20,9 @@ export interface Cached<T> {
   offlineSince: string | null;
 }
 
+/** Cada esfera (Estadual/Federal) tem a sua cópia das telas. */
 function cacheFile(userId: number, key: string): File {
-  return new File(ensureDir(CACHE_DIR), `u${userId}_${safeFileName(key)}.json`);
+  return new File(ensureDir(CACHE_DIR), `u${userId}_${getSphere()}_${safeFileName(key)}.json`);
 }
 
 /**

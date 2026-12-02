@@ -10,6 +10,18 @@ use DateTimeInterface;
  */
 final readonly class AuditEntryDTO
 {
+    /** Categorias usadas no filtro "Tipo de ação" do histórico (derivadas do texto registrado). */
+    public const CATEGORIES = [
+        'criacao'  => 'Criação',
+        'edicao'   => 'Edição / status',
+        'anexo'    => 'Anexos',
+        'envio'    => 'Envio para análise',
+        'analise'  => 'Análise / revisão',
+        'cobranca' => 'Cobrança WhatsApp',
+        'exclusao' => 'Exclusão',
+        'outros'   => 'Outros',
+    ];
+
     public function __construct(
         public int $id,
         public string $userName,
@@ -25,6 +37,32 @@ final readonly class AuditEntryDTO
             action: (string) ($row->status ?? ''),
             createdAt: $row->created_at,
         );
+    }
+
+    /**
+     * Classifica a ação em uma das chaves de CATEGORIES a partir do texto livre gravado no log.
+     */
+    public function category(): string
+    {
+        $text = mb_strtolower($this->action);
+
+        return match (true) {
+            str_contains($text, 'whatsapp') || str_contains($text, 'cobrança') => 'cobranca',
+            str_contains($text, 'excluída')                                     => 'exclusao',
+            str_contains($text, 'criada')                                       => 'criacao',
+            str_contains($text, 'anexou') || str_contains($text, 'removeu anexo') => 'anexo',
+            str_starts_with($text, 'enviou')                                    => 'envio',
+            str_contains($text, 'rejeitou') || str_contains($text, 'confirmou')
+                || str_contains($text, 'alterou situação') || str_contains($text, 'análise inteligente') => 'analise',
+            str_contains($text, 'atualizou') || str_contains($text, 'pausou')
+                || str_contains($text, 'reativou')                              => 'edicao',
+            default                                                             => 'outros',
+        };
+    }
+
+    public function categoryLabel(): string
+    {
+        return self::CATEGORIES[$this->category()];
     }
 
     private static function resolveUserName(AccountabilityHistory $row): string

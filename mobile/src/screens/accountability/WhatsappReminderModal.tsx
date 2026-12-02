@@ -7,7 +7,6 @@ import {
   PendingWaReminder,
   apiGetUsers,
   apiTrySendWaReminder,
-  enqueueWaReminder,
 } from '../../api';
 import { FormModal } from '../../components/FormModal';
 import { styles } from '../../theme/styles';
@@ -74,7 +73,7 @@ export function WhatsappReminderModal({
   token,
   detail,
   targetItemNum,
-  onQueueChange,
+  onEnqueue,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -82,7 +81,8 @@ export function WhatsappReminderModal({
   detail: AccountabilityDetail;
   /** null = cobrar todos os itens pendentes. */
   targetItemNum: number | null;
-  onQueueChange: (queue: PendingWaReminder[]) => void;
+  /** Guarda a cobrança na fila de reenvio do usuário logado. */
+  onEnqueue: (item: Omit<PendingWaReminder, 'id' | 'created_at' | 'attempts'>) => Promise<PendingWaReminder[]>;
 }) {
   const [customMsg, setCustomMsg] = useState('');
   const [sendingUserId, setSendingUserId] = useState<number | null>(null);
@@ -132,7 +132,23 @@ export function WhatsappReminderModal({
         Alert.alert('Enviado (HTTP 200)', res.message);
         return;
       }
-      const queue = await enqueueWaReminder({
+      if (res.status === 401) return; // sessão expirada: o App já voltou ao login
+      if (res.disabled) {
+        // Envio automático desligado no servidor: não adianta guardar na fila
+        const waUrl = res.wa_url || `https://wa.me/${digits}?text=${encodeURIComponent(msgText)}`;
+        Alert.alert('WhatsApp automático desativado', `${res.message}
+
+Deseja enviar pelo WhatsApp do celular?`, [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Abrir WhatsApp', onPress: () => Linking.openURL(waUrl).catch(() => {}) },
+        ]);
+        return;
+      }
+      if (!res.retryable) {
+        Alert.alert('Não enviado', res.message);
+        return;
+      }
+      const queue = await onEnqueue({
         accountability_id: detail.id,
         accountability_title: detail.title,
         user_id: target.id,
@@ -141,7 +157,6 @@ export function WhatsappReminderModal({
         custom_message: msgText,
         last_error: res.message,
       });
-      onQueueChange(queue);
       Alert.alert(
         'Salvo em Cache',
         `O WhatsApp não retornou status 200 (${res.message}). A cobrança para ${target.name} foi salva na fila (${queue.length} pendente(s)) e será reenviada automaticamente quando o WhatsApp voltar.`

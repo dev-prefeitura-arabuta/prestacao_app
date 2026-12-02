@@ -117,6 +117,7 @@ class DeveloperAccessTest extends TestCase
         $this->get('/users/' . $dev->id . '/edit')->assertRedirect('/users')->assertSessionHas('error');
 
         $this->post('/users/' . $dev->id . '/update', [
+            'whatsapp' => '(49) 99999-0000',
             'name' => 'Hackeado', 'email' => $dev->email, 'role' => 'user', 'password' => 'novaSenha1',
         ])->assertSessionHas('error');
         $this->post('/users/' . $dev->id . '/role', ['role' => 'user'])->assertSessionHas('error');
@@ -136,7 +137,7 @@ class DeveloperAccessTest extends TestCase
 
         $this->get('/users')->assertOk()->assertSee('Conta Dev');
 
-        $this->post('/users/' . $dev->id . '/update', ['name' => 'Conta Dev', 'email' => $dev->email, 'role' => 'user']);
+        $this->post('/users/' . $dev->id . '/update', ['whatsapp' => '(49) 99999-0000', 'name' => 'Conta Dev', 'email' => $dev->email, 'role' => 'user']);
         $this->assertSame('admin', $dev->fresh()->role);
     }
 
@@ -145,6 +146,7 @@ class DeveloperAccessTest extends TestCase
         $this->loginAs($this->makeUser('admin'));
 
         $this->post('/users', [
+            'whatsapp' => '(49) 99999-0000',
             'name' => 'Espertinho', 'email' => 'esperto@teste.local', 'password' => 'segredo123',
             'role' => 'admin', 'is_developer' => '1',
         ])->assertRedirect('/users');
@@ -161,7 +163,7 @@ class DeveloperAccessTest extends TestCase
         $this->assertNotContains((int) $dev->id, $ids);
 
         $this->getJson('/api/mobile/users/' . $dev->id, $headers)->assertNotFound();
-        $this->postJson('/api/mobile/users/' . $dev->id, ['name' => 'Hack', 'email' => $dev->email, 'role' => 'user'], $headers)
+        $this->postJson('/api/mobile/users/' . $dev->id, ['whatsapp' => '(49) 99999-0000', 'name' => 'Hack', 'email' => $dev->email, 'role' => 'user'], $headers)
             ->assertNotFound();
         $this->assertSame('admin', $dev->fresh()->role);
     }
@@ -176,7 +178,7 @@ class DeveloperAccessTest extends TestCase
             ->assertOk()
             ->assertJsonPath('user.is_developer', true);
         $this->getJson('/api/mobile/me', $headers)->assertOk()->assertJsonPath('user.is_developer', true);
-        $this->postJson('/api/mobile/profile', ['name' => 'Dev Renomeado', 'email' => $dev->email], $headers)->assertOk();
+        $this->postJson('/api/mobile/profile', ['whatsapp' => '(49) 99999-0000', 'name' => 'Dev Renomeado', 'email' => $dev->email], $headers)->assertOk();
 
         $blocked = [
             ['GET', '/api/mobile/accountabilities'],

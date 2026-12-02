@@ -1,7 +1,3 @@
-export function formatBRL(val: number): string {
-  return 'R$ ' + Number(val || 0).toFixed(2).replace('.', ',');
-}
-
 export function formatFileSize(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -47,3 +43,10 @@ export function joinApiUrl(apiUrl: string, path: string): string {
 }
 
 export const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
+
+/** Celular brasileiro com DDD (11 dígitos, 9 na frente), aceitando +55. Validação final é do servidor. */
+export function isMobilePhone(value: string): boolean {
+  let d = value.replace(/\D/g, '');
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  return d.length === 11 && d[2] === '9';
+}

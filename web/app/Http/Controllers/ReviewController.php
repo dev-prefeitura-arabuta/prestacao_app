@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Support\Role;
 use App\Services\ItemReviewService;
 use App\Services\PendingByUserService;
+use App\Services\ReminderBellService;
 use App\Support\ActiveSphere;
 use App\Support\Phone;
 
@@ -37,6 +38,17 @@ class ReviewController extends Controller
         return view('review.pending_by_user', $this->layoutData() + [
             'rows' => $rows,
         ]);
+    }
+
+    /**
+     * POST /pendencias/{userId}/cobrar — chamado pelo botão "Cobrar" (que abre o WhatsApp do admin):
+     * avisa a pessoa também no sininho, uma vez por prestação pendente por dia.
+     */
+    public function notifyReminder(int $userId, ReminderBellService $bell)
+    {
+        $created = $bell->notifyAllPending($userId, ActiveSphere::current(), (string) session('user_name'));
+
+        return response()->json(['success' => true, 'created' => $created]);
     }
 
     private function layoutData(): array

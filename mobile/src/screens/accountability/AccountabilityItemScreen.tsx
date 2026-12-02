@@ -25,7 +25,7 @@ import { COLORS, getStatusStyle } from '../../theme/colors';
 import { useHeaderTopPadding } from '../../theme/insets';
 import { styles } from '../../theme/styles';
 import { IMAGE_EXTS, errorMessage, formatFileSize, joinApiUrl, padItem } from '../../utils/format';
-import { ImageSource, pickImage } from '../../utils/pickImage';
+import { ImageSource, PhotoLocation, pickImage } from '../../utils/pickImage';
 import { notifySuccess } from '../../utils/toast';
 
 type Attachment = ChecklistItem['attachments'][number];
@@ -89,12 +89,16 @@ export function AccountabilityItemScreen({
 
   const queued = uploads.pendingFor(detail.id, item.item_number);
 
-  async function upload(file: { uri: string; name: string; mimeType?: string }, successMsg: string) {
+  async function upload(
+    file: { uri: string; name: string; mimeType?: string },
+    successMsg: string,
+    location?: PhotoLocation
+  ) {
     setUploading(true);
     // O mesmo identificador vale para a tentativa direta e para a fila: um reenvio nunca duplica o anexo
     const uploadId = newUploadId();
     try {
-      await apiUploadAttachment(token, detail.id, item.item_number, file, uploads.supported ? uploadId : undefined);
+      await apiUploadAttachment(token, detail.id, item.item_number, file, uploads.supported ? uploadId : undefined, location);
       notifySuccess('Sucesso', successMsg);
       await onReload();
     } catch (e: unknown) {
@@ -106,6 +110,7 @@ export function AccountabilityItemScreen({
         accountabilityTitle: detail.title,
         itemNumber: item.item_number,
         file,
+        location,
       });
       Alert.alert(
         'Salvo no aparelho',
@@ -135,12 +140,18 @@ export function AccountabilityItemScreen({
 
   async function handleUploadPhoto(source: ImageSource) {
     try {
-      const img = await pickImage(source, { quality: 0.72 }, 'Permita o acesso à câmera para fotografar o documento.');
+      // Fotos da câmera são sempre geolocalizadas
+      const img = await pickImage(
+        source,
+        { quality: 0.72, requireLocation: true },
+        'Permita o acesso à câmera para fotografar o documento.'
+      );
       if (!img) return;
       const name = img.fileName || `documento_item_${item.item_number}_${Date.now()}.${img.ext}`;
       await upload(
         { uri: img.uri, name, mimeType: img.mimeType || 'image/jpeg' },
-        `Foto "${name}" anexada ao Item ${item.item_number}!`
+        `Foto "${name}" anexada ao Item ${item.item_number}!`,
+        img.location
       );
     } catch (e: unknown) {
       Alert.alert('Erro no envio', errorMessage(e, 'Falha ao enviar foto.'));
@@ -324,6 +335,21 @@ export function AccountabilityItemScreen({
                     <Text style={styles.attCardMeta}>
                       {ext.toUpperCase()} • {formatFileSize(att.file_size)}
                     </Text>
+                    {att.latitude != null && att.longitude != null && (
+                      <TouchableOpacity
+                        onPress={() =>
+                          Linking.openURL(
+                            `https://www.google.com/maps/search/?api=1&query=${att.latitude},${att.longitude}`
+                          ).catch(() => Alert.alert('Erro', 'Não foi possível abrir o mapa.'))
+                        }
+                      >
+                        <Text style={[styles.attCardMeta, { color: COLORS.shieldBlue }]}>
+                          <FontAwesome5 name="map-marker-alt" size={11} color={COLORS.shieldBlue} />{' '}
+                          {att.latitude.toFixed(6)}, {att.longitude.toFixed(6)}
+                          {att.location_accuracy != null ? ` (±${att.location_accuracy} m)` : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
 

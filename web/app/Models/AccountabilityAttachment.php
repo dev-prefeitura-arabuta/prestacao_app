@@ -20,6 +20,9 @@ class AccountabilityAttachment extends Model
         'file_path',
         'file_ext',
         'file_size',
+        'latitude',
+        'longitude',
+        'location_accuracy',
         'created_at',
     ];
 }

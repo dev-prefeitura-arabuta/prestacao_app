@@ -23,11 +23,13 @@ npx expo install --fix      # fix incompatible package versions
 
 Run lint and typecheck before declaring any task done.
 
-## Navigation & Routing
+## Navigation & Routing (this project)
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+- This app does **not** use Expo Router, React Navigation or a global store, and should not adopt them (maintenance-only project, ~30 users).
+- Navigation is a `screen: AppScreen` state in `App.tsx` with conditional rendering; screen names live in `src/navigation/types.ts`. Session/user state is held in `App.tsx` and passed by props.
+- The Android back button is handled with `BackHandler` (`App.tsx` plus the screens that register their own handler).
+- All API calls go through `src/api.ts` (`request()` adds `X-Sphere` and reports HTTP 401 to the global session-expired handler registered in `App.tsx`).
+- Configuration: the API URL comes from `EXPO_PUBLIC_API_URL`, else `expo.extra.devApiUrl` (only in `__DEV__`), else `expo.extra.apiUrl` in `app.json`. The session token is stored with `expo-secure-store`.
 
 ## Building with EAS
 

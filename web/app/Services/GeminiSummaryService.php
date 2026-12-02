@@ -11,14 +11,14 @@ class GeminiSummaryService
 
     public function getProvider(): string
     {
-        $raw = strtolower(trim((string) env('AI_PROVIDER', 'groq'), " \t\n\r\0\x0B'\""));
+        $raw = strtolower(trim((string) (config('services.ai.provider') ?? 'groq'), " \t\n\r\0\x0B'\""));
         return in_array($raw, ['groq', 'gemini'], true) ? $raw : 'groq';
     }
 
     public function isEnabled(): bool
     {
         $enabled = filter_var(
-            env('AI_SUMMARY_ENABLED', env('GEMINI_SUMMARY_ENABLED', true)),
+            config('services.ai.summary_enabled', true),
             FILTER_VALIDATE_BOOLEAN
         );
         return $enabled && $this->getApiKey() !== '';
@@ -26,19 +26,19 @@ class GeminiSummaryService
 
     public function getApiKey(): string
     {
-        $keyName = $this->getProvider() === 'groq' ? 'GROQ_API_KEY' : 'GEMINI_API_KEY';
-        $raw     = (string) env($keyName, '');
+        $keyName = $this->getProvider() === 'groq' ? 'groq' : 'gemini';
+        $raw     = (string) config("services.ai.{$keyName}.key", '');
         return trim($raw, " \t\n\r\0\x0B'\"");
     }
 
     public function getModel(): string
     {
         if ($this->getProvider() === 'groq') {
-            $raw = trim((string) env('GROQ_MODEL', 'llama-3.3-70b-versatile'), " \t\n\r\0\x0B'\"");
+            $raw = trim((string) (config('services.ai.groq.model') ?? 'llama-3.3-70b-versatile'), " \t\n\r\0\x0B'\"");
             return $raw !== '' ? $raw : 'llama-3.3-70b-versatile';
         }
 
-        $raw = trim((string) env('GEMINI_MODEL', 'gemini-2.5-flash'), " \t\n\r\0\x0B'\"");
+        $raw = trim((string) (config('services.ai.gemini.model') ?? 'gemini-2.5-flash'), " \t\n\r\0\x0B'\"");
         $raw = (string) preg_replace('/^models\//i', '', $raw);
         return $raw !== '' ? $raw : 'gemini-2.5-flash';
     }
@@ -95,7 +95,7 @@ class GeminiSummaryService
             ];
         }
 
-        $timeout = max(15, min(90, (int) env('AI_TIMEOUT', 45)));
+        $timeout = max(15, min(90, (int) (config('services.ai.timeout') ?? 45)));
 
         if ($provider === 'groq') {
             return $this->callGroq($apiKey, $model, $prompt, $cacheKey, $timeout);

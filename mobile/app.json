@@ -12,11 +12,15 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "br.gov.arabuta.prestacaocontas"
+      "supportsTablet": true
     },
     "android": {
       "package": "br.gov.arabuta.prestacaocontas",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -26,11 +30,18 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "As fotos dos documentos e obras são geolocalizadas: o app registra o local onde cada foto foi tirada."
+        }
+      ],
+      "expo-secure-store"
+    ],
     "extra": {
-      "eas": {
-        "projectId": "2f8b41da-9dad-48d4-9e16-2aa2eb6891c2"
-      }
-    },
-    "owner": "sidemarju"
+      "apiUrl": "https://prestacao.sidelabs.com.br",
+      "devApiUrl": "http://192.168.11.94:8000"
+    }
   }
 }

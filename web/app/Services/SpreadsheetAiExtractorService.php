@@ -77,7 +77,7 @@ class SpreadsheetAiExtractorService
         $provider = $summarySvc->getProvider();
         $apiKey   = $summarySvc->getApiKey();
         $model    = $summarySvc->getModel();
-        $timeout  = max(20, min(90, (int) env('AI_TIMEOUT', 60)));
+        $timeout  = max(20, min(90, (int) (config('services.ai.timeout') ?? 60)));
 
         $prompt = $this->buildJsonPrompt($accountability, $docs);
 

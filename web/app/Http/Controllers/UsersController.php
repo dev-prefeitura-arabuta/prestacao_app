@@ -8,6 +8,8 @@ use App\Models\Accountability;
 use App\Models\User;
 use App\Models\UserAccountabilityPermission;
 use App\Rules\BrazilianPhone;
+use App\Rules\UniqueWhatsapp;
+use App\Services\MobileTokenService;
 use App\Support\Phone;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -62,7 +64,7 @@ class UsersController extends Controller
         $validator = Validator::make($request->all(), [
             'name'     => 'required|min:3|max:100',
             'email'    => 'required|email|max:100|unique:users,email',
-            'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
+            'whatsapp' => ['required', 'max:30', new BrazilianPhone(mobileOnly: true), new UniqueWhatsapp()],
             'password' => 'required|min:6',
             'role'     => 'required|in:admin,user,viewer',
         ], [
@@ -71,6 +73,7 @@ class UsersController extends Controller
             'email.required'    => 'O e-mail é obrigatório.',
             'email.email'       => 'Informe um e-mail válido.',
             'email.unique'      => 'Este e-mail já está cadastrado.',
+            'whatsapp.required'      => 'O WhatsApp (celular) é obrigatório.',
             'whatsapp.max'      => 'O número de WhatsApp deve ter no máximo 30 caracteres.',
             'password.required' => 'A senha é obrigatória.',
             'password.min'      => 'A senha deve ter pelo menos 6 caracteres.',
@@ -98,7 +101,9 @@ class UsersController extends Controller
 
             return redirect('/users')->with('success', 'Usuário e permissões de anexos cadastrados com sucesso!');
         } catch (Throwable $e) {
-            return back()->withInput()->with('error', 'Erro ao cadastrar usuário: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'Erro ao cadastrar usuário. Tente novamente.');
         }
     }
 
@@ -132,7 +137,7 @@ class UsersController extends Controller
         $validator = Validator::make($request->all(), [
             'name'     => 'required|min:3|max:100',
             'email'    => "required|email|max:100|unique:users,email,{$id}",
-            'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
+            'whatsapp' => ['required', 'max:30', new BrazilianPhone(mobileOnly: true), new UniqueWhatsapp($id)],
             'role'     => 'required|in:admin,user,viewer',
             'password' => 'nullable|min:6',
         ], [
@@ -141,6 +146,7 @@ class UsersController extends Controller
             'email.required' => 'O e-mail é obrigatório.',
             'email.email'    => 'Informe um e-mail válido.',
             'email.unique'   => 'Este e-mail já está em uso por outro usuário.',
+            'whatsapp.required'   => 'O WhatsApp (celular) é obrigatório.',
             'whatsapp.max'   => 'O número de WhatsApp deve ter no máximo 30 caracteres.',
             'role.required'  => 'Selecione a permissão do usuário.',
             'password.min'   => 'A nova senha deve ter pelo menos 6 caracteres.',
@@ -181,6 +187,10 @@ class UsersController extends Controller
 
             $user->update($data);
 
+            if ($newPassword !== '') {
+                (new MobileTokenService())->revokeAllFor($id);
+            }
+
             $allowedItems = (array) ($request->input('allowed_items') ?? []);
             UserAccountabilityPermission::syncFromInput($id, $allowedItems);
 
@@ -195,7 +205,9 @@ class UsersController extends Controller
 
             return redirect('/users')->with('success', 'Usuário e permissões de campos atualizados com sucesso!');
         } catch (Throwable $e) {
-            return back()->withInput()->with('error', 'Erro ao atualizar usuário: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'Erro ao atualizar usuário. Tente novamente.');
         }
     }
 
@@ -221,7 +233,9 @@ class UsersController extends Controller
 
             return redirect('/users')->with('success', 'Usuário "' . $name . '" excluído com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/users')->with('error', 'Erro ao excluir usuário: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/users')->with('error', 'Erro ao excluir usuário. Tente novamente.');
         }
     }
 

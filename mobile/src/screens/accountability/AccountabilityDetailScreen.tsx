@@ -159,7 +159,7 @@ export function AccountabilityDetailScreen({
       token={token}
       detail={detail}
       targetItemNum={waModal.itemNumber}
-      onQueueChange={wa.setQueue}
+      onEnqueue={wa.enqueue}
     />
   ) : null;
 
@@ -296,12 +296,16 @@ export function AccountabilityDetailScreen({
         renderItem={({ item }) => {
           const st = getStatusStyle(item.status);
           const itemQueued = uploads.pendingFor(detail.id, item.item_number).length;
+          // Visualizador só abre o item para ver anexos: sem anexo, não há o que abrir
+          const canOpen = !readOnly || item.attachments.length > 0;
           return (
             <TouchableOpacity
-              style={[styles.itemCard, { borderLeftWidth: 4, borderLeftColor: st.fg }]}
+              style={[styles.itemCard, { borderLeftWidth: 4, borderLeftColor: st.fg }, !canOpen && { opacity: 0.6 }]}
               activeOpacity={0.82}
+              disabled={!canOpen}
               onPress={() => setSelectedItemNumber(item.item_number)}
               accessibilityRole="button"
+              accessibilityState={{ disabled: !canOpen }}
               accessibilityLabel={`Item ${padItem(item.item_number)}, ${st.label}, ${item.title}`}
             >
               <View style={styles.itemTop}>
@@ -323,10 +327,12 @@ export function AccountabilityDetailScreen({
                     {itemQueued > 0 ? ` • ${itemQueued} aguardando conexão` : ''}
                   </Text>
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Text style={styles.itemOpenCue}>Abrir</Text>
-                  <FontAwesome5 name="chevron-right" size={11} color={COLORS.shieldBlue} />
-                </View>
+                {canOpen ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <Text style={styles.itemOpenCue}>Abrir</Text>
+                    <FontAwesome5 name="chevron-right" size={11} color={COLORS.shieldBlue} />
+                  </View>
+                ) : null}
               </View>
             </TouchableOpacity>
           );

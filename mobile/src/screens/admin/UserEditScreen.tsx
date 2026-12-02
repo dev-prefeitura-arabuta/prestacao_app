@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { EditableUserDetail, UserRole, apiUpdateUser } from '../../api';
+import { EditableUserDetail, SPHERES, Sphere, UserRole, apiUpdateUser } from '../../api';
 import { BackLink, ChecklistPicker, PrimaryButton } from '../../components/ui';
 import { COLORS } from '../../theme/colors';
 import { styles } from '../../theme/styles';
-import { errorMessage } from '../../utils/format';
+import { errorMessage, isMobilePhone } from '../../utils/format';
 
 type Role = UserRole;
 
@@ -34,7 +34,9 @@ function RoleToggle({ value, onChange }: { value: Role; onChange: (r: Role) => v
   );
 }
 
-/** Formulário de edição de usuário + permissões por item do checklist. */
+type CatalogItem = { item_number: number; title: string };
+
+/** Formulário de edição de usuário + permissões por item do checklist de cada esfera. */
 export function UserEditScreen({
   token,
   user,
@@ -51,7 +53,16 @@ export function UserEditScreen({
   const [whatsapp, setWhatsapp] = useState(user.whatsapp || '');
   const [role, setRole] = useState<Role>(user.role === 'admin' || user.role === 'viewer' ? user.role : 'user');
   const [password, setPassword] = useState('');
-  const [allowedItems, setAllowedItems] = useState<number[]>(user.allowed_items || []);
+  // Servidor antigo (sem esferas) só manda a lista do Estadual
+  const catalogs: Partial<Record<Sphere, CatalogItem[]>> = user.catalogs ?? { estadual: user.all_items };
+  const spheres = SPHERES.filter((s) => catalogs[s.value] !== undefined);
+  const [allowedBySphere, setAllowedBySphere] = useState<Partial<Record<Sphere, number[]>>>(
+    user.allowed_items_by_sphere ?? { estadual: user.allowed_items || [] }
+  );
+  const [permSphere, setPermSphere] = useState<Sphere>('estadual');
+  const allowedItems = allowedBySphere[permSphere] ?? [];
+  const permCatalog = catalogs[permSphere] ?? [];
+  const setAllowedItems = (items: number[]) => setAllowedBySphere((prev) => ({ ...prev, [permSphere]: items }));
   const [saving, setSaving] = useState(false);
 
   async function handleSave() {
@@ -61,6 +72,10 @@ export function UserEditScreen({
     }
     if (!email.trim() || !email.includes('@')) {
       Alert.alert('Atenção', 'Informe um e-mail válido.');
+      return;
+    }
+    if (!isMobilePhone(whatsapp)) {
+      Alert.alert('Atenção', 'O WhatsApp (celular) é obrigatório. Informe com DDD, ex: (49) 99999-9999.');
       return;
     }
     if (password.length > 0 && password.length < 6) {
@@ -75,7 +90,7 @@ export function UserEditScreen({
         whatsapp: whatsapp.trim(),
         role,
         password: password || undefined,
-        allowed_items: allowedItems,
+        allowed_items: allowedBySphere,
       });
       Alert.alert('Sucesso', msg);
       onSaved();
@@ -113,7 +128,7 @@ export function UserEditScreen({
         placeholderTextColor="#94a3b8"
       />
 
-      <Text style={[styles.label, { marginTop: 12 }]}>WhatsApp</Text>
+      <Text style={[styles.label, { marginTop: 12 }]}>WhatsApp (celular) *</Text>
       <TextInput
         style={styles.input}
         value={whatsapp}
@@ -159,8 +174,28 @@ export function UserEditScreen({
       <View style={styles.profileDivider} />
 
       <Text style={styles.profileSectionTitle}>
-        PERMISSÕES DE ITENS ({allowedItems.length}/{user.all_items.length})
+        PERMISSÕES DE ITENS ({allowedItems.length}/{permCatalog.length})
       </Text>
+
+      {role === 'user' && spheres.length > 1 && (
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+          {spheres.map((s) => {
+            const active = s.value === permSphere;
+            const count = (allowedBySphere[s.value] ?? []).length;
+            return (
+              <TouchableOpacity
+                key={s.value}
+                style={[styles.roleToggleBtn, { flex: 1, justifyContent: 'center' }, active && styles.roleToggleBtnActive]}
+                onPress={() => setPermSphere(s.value)}
+              >
+                <Text style={[styles.roleToggleText, active && styles.roleToggleTextActive]}>
+                  {s.label} ({count})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
       {role === 'admin' || role === 'viewer' ? (
         <View style={styles.submitPendingBanner}>
@@ -173,7 +208,8 @@ export function UserEditScreen({
         </View>
       ) : (
         <ChecklistPicker
-          items={user.all_items}
+          key={permSphere}
+          items={permCatalog}
           selected={allowedItems}
           onChange={setAllowedItems}
           iconSize={17}

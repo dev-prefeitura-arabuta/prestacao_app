@@ -152,7 +152,7 @@ class SettingsProfileTest extends TestCase
         $user  = $this->makeUser();
         $this->loginAs($user);
 
-        $this->post('/profile/update', ['name' => $user->name, 'email' => $other->email])
+        $this->post('/profile/update', ['whatsapp' => '(49) 99999-0000', 'name' => $user->name, 'email' => $other->email])
             ->assertRedirect('/profile')
             ->assertSessionHas('errors_list');
 
@@ -166,6 +166,7 @@ class SettingsProfileTest extends TestCase
         $this->loginAs($user);
 
         $this->post('/profile/update', [
+            'whatsapp'         => '(49) 99999-0000',
             'name'             => $user->name,
             'email'            => $user->email,
             'new_password'     => 'outraSenha9',

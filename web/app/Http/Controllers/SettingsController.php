@@ -138,7 +138,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=general')->with('success', 'Configurações gerais salvas com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=general')->withInput()->with('error', 'Erro ao salvar configurações gerais: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=general')->withInput()->with('error', 'Erro ao salvar configurações gerais. Tente novamente.');
         }
     }
 
@@ -157,7 +159,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=general')->with('success', 'Logo personalizada removida. O sistema voltou a usar a logo padrão.');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=general')->with('error', 'Erro ao remover logo: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=general')->with('error', 'Erro ao remover logo. Tente novamente.');
         }
     }
 
@@ -227,7 +231,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=pdf_cover')->with('success', 'Configurações da capa do PDF unificado salvas com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=pdf_cover')->withInput()->with('error', 'Erro ao salvar configurações da capa: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=pdf_cover')->withInput()->with('error', 'Erro ao salvar configurações da capa. Tente novamente.');
         }
     }
 
@@ -246,7 +252,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=pdf_cover')->with('success', 'Arte personalizada da capa removida com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=pdf_cover')->with('error', 'Erro ao remover arte da capa: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=pdf_cover')->with('error', 'Erro ao remover arte da capa. Tente novamente.');
         }
     }
 
@@ -368,7 +376,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=smtp')->with('success', 'Configurações de SMTP salvas com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=smtp')->withInput()->with('error', 'Erro ao salvar configurações SMTP: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=smtp')->withInput()->with('error', 'Erro ao salvar configurações SMTP. Tente novamente.');
         }
     }
 
@@ -389,7 +399,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=smtp')->with('success', $msg);
         } catch (Throwable $e) {
-            return redirect('/settings?tab=smtp')->with('error', 'Erro ao alternar status do SMTP: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=smtp')->with('error', 'Erro ao alternar status do SMTP. Tente novamente.');
         }
     }
 
@@ -442,7 +454,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=whatsapp')->with('success', 'Configurações de WhatsApp (OpenWA) salvas com sucesso!');
         } catch (Throwable $e) {
-            return redirect('/settings?tab=whatsapp')->withInput()->with('error', 'Erro ao salvar configurações do WhatsApp: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=whatsapp')->withInput()->with('error', 'Erro ao salvar configurações do WhatsApp. Tente novamente.');
         }
     }
 
@@ -463,7 +477,9 @@ class SettingsController extends Controller
 
             return redirect('/settings?tab=whatsapp')->with('success', $msg);
         } catch (Throwable $e) {
-            return redirect('/settings?tab=whatsapp')->with('error', 'Erro ao alternar status do WhatsApp: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/settings?tab=whatsapp')->with('error', 'Erro ao alternar status do WhatsApp. Tente novamente.');
         }
     }
 

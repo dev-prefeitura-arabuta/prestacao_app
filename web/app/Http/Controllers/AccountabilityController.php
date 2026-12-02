@@ -150,7 +150,9 @@ class AccountabilityController extends Controller
 
             return redirect('/accountability/' . $acc->id)->with('success', 'Prestação de contas criada! Agora é possível indexar os anexos.');
         } catch (Throwable $e) {
-            return back()->withInput()->with('error', 'Erro ao criar prestação de contas: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'Erro ao criar prestação de contas. Tente novamente.');
         }
     }
 
@@ -234,7 +236,9 @@ class AccountabilityController extends Controller
 
             return redirect('/accountability')->with('success', 'Prestação de contas atualizada com sucesso!');
         } catch (Throwable $e) {
-            return back()->withInput()->with('error', 'Erro ao atualizar prestação de contas: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'Erro ao atualizar prestação de contas. Tente novamente.');
         }
     }
 
@@ -263,7 +267,9 @@ class AccountabilityController extends Controller
 
             return redirect('/accountability')->with('success', $msg);
         } catch (Throwable $e) {
-            return redirect('/accountability')->with('error', 'Erro ao alterar visibilidade: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/accountability')->with('error', 'Erro ao alterar visibilidade. Tente novamente.');
         }
     }
 
@@ -374,7 +380,9 @@ class AccountabilityController extends Controller
                 'readyToSubmitCount' => $readyToSubmitCount,
             ]);
         } catch (Throwable $e) {
-            return redirect('/accountability')->with('error', 'Erro ao carregar prestação de contas: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/accountability')->with('error', 'Erro ao carregar prestação de contas. Tente novamente.');
         }
     }
 
@@ -502,54 +510,25 @@ class AccountabilityController extends Controller
             ->with('success', 'E-mail enviado com sucesso para ' . implode(', ', $recipients) . $extraNote);
     }
 
-    public function submitItem(int $id, int $itemNumber)
+    public function submitItem(int $id, int $itemNumber, AccountabilitySubmissionService $submission)
     {
-        $role          = Role::effectiveFromSession();
-        $currentUserId = (int) session('user_id');
-        $sphere        = Accountability::sphereById($id);
-        $allItems      = Accountability::getItems($sphere);
-
-        if (! isset($allItems[$itemNumber])) {
-            return redirect('/accountability/' . $id)->with('error', 'Item inválido.');
-        }
-
-        if ($role !== 'admin') {
-            $allowedItems = UserAccountabilityPermission::getAllowedItemsForUser($currentUserId, $sphere);
-            if (! in_array($itemNumber, $allowedItems, true)) {
-                return redirect('/accountability/' . $id)->with('error', 'Você não tem permissão para enviar este item.');
-            }
-        }
-
-        $attCount = AccountabilityAttachment::where('accountability_id', $id)
-            ->where('item_number', $itemNumber)
-            ->count();
-
-        if ($attCount === 0) {
-            return redirect('/accountability/' . $id . '#modal-item-' . $itemNumber)
-                ->with('error', 'Anexe pelo menos um arquivo neste item antes de clicar em Enviar.');
-        }
+        $modalUrl = '/accountability/' . $id . '#modal-item-' . $itemNumber;
 
         try {
-            AccountabilityItemStatus::setStatus($id, $itemNumber, 'enviado', $currentUserId);
-            $this->logHistory($id, "Enviou o Item {$itemNumber} com {$attCount} anexo(s) para análise");
-
-            if ($role !== 'admin') {
-                $accObj    = Accountability::find($id);
-                $accTitle  = (string) ($accObj?->title ?? "Prestação #{$id}");
-                $actorName = (string) (session('user_name') ?? 'Usuário');
-                $numPad    = str_pad((string) $itemNumber, 2, '0', STR_PAD_LEFT);
-                AdminNotification::notifyAdmins(
-                    "Item {$numPad} enviado",
-                    "{$actorName} enviou o Item {$numPad} ({$attCount} anexo(s)) na prestação \"{$accTitle}\".",
-                    $id,
-                    $actorName
-                );
+            $submission->submitItem(Actor::fromSession(), $id, $itemNumber);
+        } catch (ActionException $e) {
+            if ($e->status() === 404) {
+                return redirect('/accountability')->with('error', $e->getMessage());
             }
 
-            return redirect('/accountability')->with('success', 'Documentos enviados com sucesso para avaliação!');
+            return redirect($e->status() === 403 ? '/accountability/' . $id : $modalUrl)->with('error', $e->getMessage());
         } catch (Throwable $e) {
-            return redirect('/accountability/' . $id . '#modal-item-' . $itemNumber)->with('error', 'Erro ao enviar item: ' . $e->getMessage());
+            report($e);
+
+            return redirect($modalUrl)->with('error', 'Erro ao enviar item. Tente novamente.');
         }
+
+        return redirect('/accountability')->with('success', 'Documentos enviados com sucesso para avaliação!');
     }
 
     public function updateItemStatus(Request $request, int $id, int $itemNumber, ItemReviewService $review)
@@ -892,7 +871,9 @@ class AccountabilityController extends Controller
                 'ollamaStatus'     => $ollamaStatus,
             ]);
         } catch (Throwable $e) {
-            return redirect('/accountability/' . $id)->with('error', 'Erro ao gerar relatório: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/accountability/' . $id)->with('error', 'Erro ao gerar relatório. Tente novamente.');
         }
     }
 
@@ -1064,9 +1045,11 @@ class AccountabilityController extends Controller
 
             return response()->json($result);
         } catch (Throwable $e) {
+            report($e);
+
             return response()->json([
                 'success'   => false,
-                'error'     => 'Erro no assistente local: ' . $e->getMessage(),
+                'error'     => 'Erro no assistente local. Tente novamente.',
                 'csrf_hash' => csrf_token(),
             ], 500);
         }
@@ -1133,7 +1116,9 @@ class AccountabilityController extends Controller
                 'userRole'        => $role,
             ]);
         } catch (Throwable $e) {
-            return redirect('/accountability/' . $id)->with('error', 'Erro ao preparar PDF consolidado: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/accountability/' . $id)->with('error', 'Erro ao preparar PDF consolidado. Tente novamente.');
         }
     }
 
@@ -1154,7 +1139,9 @@ class AccountabilityController extends Controller
 
             return redirect('/accountability')->with('success', 'Prestação de contas excluída com sucesso.');
         } catch (Throwable $e) {
-            return redirect('/accountability')->with('error', 'Erro ao excluir: ' . $e->getMessage());
+            report($e);
+
+            return redirect('/accountability')->with('error', 'Erro ao excluir. Tente novamente.');
         }
     }
 

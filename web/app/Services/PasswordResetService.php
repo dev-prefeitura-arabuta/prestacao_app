@@ -163,6 +163,7 @@ class PasswordResetService
         }
 
         $user->update(['password_hashed' => password_hash($newPassword, PASSWORD_DEFAULT)]);
+        (new MobileTokenService())->revokeAllFor((int) $user->id);
         $token->update(['used_at' => now()->format('Y-m-d H:i:s')]);
         $this->invalidateActiveCodes((int) $user->id);
         RateLimiter::clear($this->attemptsKey((string) $user->email));

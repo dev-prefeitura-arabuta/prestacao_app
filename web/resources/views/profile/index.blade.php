@@ -450,7 +450,7 @@
                                 </div>
 
                                 <div class="form-group" style="margin-top: 0.75rem;">
-                                    <label for="whatsapp">WhatsApp (Opcional)</label>
+                                    <label for="whatsapp">WhatsApp (celular) <span style="color:#dc2626;">*</span></label>
                                     <input
                                         type="text"
                                         id="whatsapp"
@@ -459,6 +459,9 @@
                                         inputmode="tel"
                                         maxlength="16"
                                         data-phone-mask
+                                        required
+                                        pattern="\(\d{2}\) 9\d{4}-\d{4}"
+                                        title="Informe um celular com DDD, ex: (49) 99999-9999"
                                         placeholder="Ex: (49) 99999-9999"
                                         value="<?= esc((string) $currentWhatsapp) ?>">
                                 </div>

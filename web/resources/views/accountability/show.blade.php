@@ -511,6 +511,17 @@
             color: #475569;
         }
 
+        .btn-clip-icon:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-clip-icon:disabled:hover {
+            background-color: inherit;
+            border-color: inherit;
+            color: inherit;
+        }
+
         .btn-clip-icon.has-files {
             background-color: #dbeafe;
             border-color: #60a5fa;
@@ -1660,7 +1671,7 @@
                         <div class="checklist-header">
                             <div>
                                 <h2>Checklist documental</h2>
-                                <p><?= $isAdmin ? 'Clique em um item para abrir o modal, ver/pré-visualizar os anexos e confirmar ou rejeitar' : 'Anexe os documentos desejados em cada item e clique em Enviar para concluir' ?></p>
+                                <p><?= $readOnly ? 'Clique em um item com anexo para ver os arquivos' : ($isAdmin ? 'Clique em um item para abrir o modal, ver/pré-visualizar os anexos e confirmar ou rejeitar' : 'Anexe os documentos desejados em cada item e clique em Enviar para concluir') ?></p>
                             </div>
                             <span class="checklist-total-count"><?= esc((string) $visibleCount) ?> itens</span>
                         </div>
@@ -1675,6 +1686,9 @@
                                 $numPad     = str_pad((string) $num, 2, '0', STR_PAD_LEFT);
                                 $cleanLabel = rtrim($label, ';.');
                                 $canSubmit  = ($itemCount > 0 && in_array($itemStatus, ['pendente', 'rejeitado', 'prazo_vencido'], true));
+                                // Visualizador só abre o item para ver anexos: sem anexo, não há o que abrir
+                                $canOpen    = ! $readOnly || $itemCount > 0;
+                                $openClass  = $canOpen ? ' js-open-item-modal' : '';
                                 ?>
                                 <div
                                     class="checklist-row js-checklist-row"
@@ -1684,7 +1698,8 @@
                                     data-has-files="<?= $itemCount > 0 ? '1' : '0' ?>">
                                     <div class="checklist-row-main">
                                         <div
-                                            class="checklist-left js-open-item-modal"
+                                            class="checklist-left<?= $openClass ?>"
+                                            style="cursor: <?= $canOpen ? 'pointer' : 'default' ?>;"
                                             data-modal-target="modal-item-<?= esc((string) $num) ?>">
                                             <span
                                                 class="status-icon lg status-icon-<?= esc($itemStatus) ?>"
@@ -1710,9 +1725,10 @@
                                         <div class="checklist-right">
                                             <button
                                                 type="button"
-                                                class="btn-clip-icon <?= $itemCount > 0 ? 'has-files' : '' ?> js-open-item-modal"
+                                                class="btn-clip-icon <?= $itemCount > 0 ? 'has-files' : '' ?><?= $openClass ?>"
                                                 data-modal-target="modal-item-<?= esc((string) $num) ?>"
-                                                title="<?= $itemCount > 0 ? $itemCount . ' anexo(s) — Clique para abrir e avaliar os anexos' : 'Sem anexos — Clique para abrir' ?>">
+                                                <?= $canOpen ? '' : 'disabled' ?>
+                                                title="<?= $itemCount > 0 ? $itemCount . ' anexo(s) — Clique para abrir' . ($readOnly ? ' e ver os anexos' : ' e avaliar os anexos') : ($canOpen ? 'Sem anexos — Clique para abrir' : 'Sem anexos') ?>">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
                                                 </svg>
@@ -1747,6 +1763,9 @@
                         $cleanLabel = rtrim($label, ';.');
                         $hasFiles   = ($itemCount > 0);
                         $canSubmit  = ($hasFiles && in_array($itemStatus, ['pendente', 'rejeitado', 'prazo_vencido'], true));
+                        if ($readOnly && ! $hasFiles) {
+                            continue; // Visualizador: item sem anexo não abre
+                        }
                         ?>
                         <div class="item-modal-backdrop" id="modal-item-<?= esc((string) $num) ?>">
                             <div class="item-modal-dialog">
@@ -1910,6 +1929,15 @@
                                                                     <?= esc((string) $kb) ?> KB • Enviado por <strong><?= esc($att['uploader_name'] ?? 'Usuário') ?></strong>
                                                                     <?php if (! empty($att['created_at'])): ?>
                                                                         em <?= esc(date('d/m/Y H:i', strtotime((string) $att['created_at']))) ?>
+                                                                    <?php endif; ?>
+                                                                    <?php if (isset($att['latitude'], $att['longitude'])): ?>
+                                                                        <?php
+                                                                        $coords = number_format((float) $att['latitude'], 6, '.', '') . ',' . number_format((float) $att['longitude'], 6, '.', '');
+                                                                        $accTxt = isset($att['location_accuracy']) ? ' (±' . (int) $att['location_accuracy'] . ' m)' : '';
+                                                                        ?>
+                                                                        • <a href="https://www.google.com/maps/search/?api=1&amp;query=<?= esc($coords) ?>"
+                                                                             target="_blank" rel="noopener noreferrer"
+                                                                             title="Local onde a foto foi tirada<?= esc($accTxt) ?>">📍 <?= esc($coords) ?></a>
                                                                     <?php endif; ?>
                                                                 </div>
                                                             </div>

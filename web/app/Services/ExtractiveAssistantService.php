@@ -1331,7 +1331,7 @@ class ExtractiveAssistantService
         }
 
         $candidates = [];
-        $envPath    = trim((string) env('TESSERACT_PATH', ''));
+        $envPath    = trim((string) config('services.tesseract.path', ''));
         if ($envPath !== '') {
             $candidates[] = $envPath;
         }

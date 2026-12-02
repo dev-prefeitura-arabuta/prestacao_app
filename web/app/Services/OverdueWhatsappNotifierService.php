@@ -72,6 +72,8 @@ class OverdueWhatsappNotifierService
         }
 
         $openWa = new OpenWaService();
+        $bell   = app(ReminderBellService::class);
+        $actor  = $triggeredByUserId !== null ? User::find($triggeredByUserId)?->name : null;
 
         foreach ($overdueAccs as $accObj) {
             $acc          = $accObj->toArray();
@@ -81,6 +83,9 @@ class OverdueWhatsappNotifierService
             $enabledItems = Accountability::getEnabledItemsForAccountability($acc);
             $sphere       = Accountability::sphereOf($acc);
             $permsByItem  = $permsBySphere[$sphere->value] ??= UserAccountabilityPermission::userIdsByItem($sphere);
+
+            // Itens cobrados por usuário nesta prestação → uma notificação no sininho por pessoa
+            $bellItems = [];
 
             $savedStatuses = [];
             foreach (AccountabilityItemStatus::where('accountability_id', $accId)->get() as $stRow) {
@@ -150,6 +155,7 @@ class OverdueWhatsappNotifierService
                     );
 
                     $this->logAudit($accId, $itemNum, $user['name'], $ok, $triggeredByUserId);
+                    $bellItems[$uid][] = $itemNum;
 
                     if ($ok) {
                         $result['sent']++;
@@ -158,6 +164,12 @@ class OverdueWhatsappNotifierService
                         $result['errors'][] = "{$user['name']} (Item {$itemNum}): " . ($sendRes['error'] ?? 'Erro desconhecido');
                     }
                 }
+            }
+
+            // Avisa no sininho mesmo se o WhatsApp falhou: é o canal que o usuário vê ao abrir o sistema
+            $deadlineBr = date('d/m/Y', strtotime($deadlineYmd));
+            foreach ($bellItems as $uid => $itemNums) {
+                $bell->notify($uid, $accId, $accTitle, $itemNums, true, $deadlineBr, $actor ?? 'Sistema (automático)');
             }
         }
 

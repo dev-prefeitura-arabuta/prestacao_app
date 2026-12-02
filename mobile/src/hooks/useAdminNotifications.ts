@@ -19,7 +19,7 @@ export interface AdminNotificationsState {
 
 const POLL_MS = 30000;
 
-/** Notificações do sininho do administrador; atualiza a cada 30s enquanto estiverem ativas. */
+/** Notificações do sininho (admin: atividades; usuário: cobranças); atualiza a cada 30s enquanto ativas. */
 export function useAdminNotifications(token: string | null, isAdmin: boolean): AdminNotificationsState {
   const [enabled, setEnabled] = useState(true);
   const [unread, setUnread] = useState(0);
@@ -33,7 +33,7 @@ export function useAdminNotifications(token: string | null, isAdmin: boolean): A
       setUnread(data.unread_count);
       setItems(data.items);
     } catch {
-      // ignora se offline
+      // offline ou erro do servidor: mantém o último estado (401 é tratado globalmente no App)
     }
   }
 

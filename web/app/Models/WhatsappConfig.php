@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\LegacySecret;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
 class WhatsappConfig extends Model
@@ -19,4 +21,10 @@ class WhatsappConfig extends Model
         'webhook_url',
         'status',
     ];
+
+    /** SEC-08: gravado criptografado; registros antigos em texto puro continuam legíveis. */
+    protected function apiKey(): Attribute
+    {
+        return LegacySecret::attribute();
+    }
 }

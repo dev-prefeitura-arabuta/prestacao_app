@@ -7,11 +7,18 @@ import {
   AdminNotificationItem,
   DEFAULT_API_URL,
   MobileUser,
+  Sphere,
   apiGetAccountabilityDetail,
   apiGetMe,
+  apiLogout,
   clearSession,
   getApiUrl,
   getStoredSession,
+  isAuthError,
+  loadStoredSphere,
+  saveWaRetryQueue,
+  setSphere as saveSphere,
+  setUnauthorizedHandler,
 } from './src/api';
 import { AppHeader } from './src/components/AppHeader';
 import { BottomNav } from './src/components/BottomNav';
@@ -61,10 +68,15 @@ function parentScreen(screen: AppScreen, isAdmin: boolean, readOnly: boolean): A
   return 'menu';
 }
 
+/** Telas cujo conteúdo depende da esfera (mostram o seletor Estadual/Federal). */
+const SPHERE_SCREENS: AppScreen[] = ['menu', 'accountabilities', 'review', 'pending_people', 'annual_history', 'audit'];
+
 function AppContent() {
   const [booting, setBooting] = useState(true);
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
   const [token, setToken] = useState<string | null>(null);
+  // Token da sessão atual, lido pelo tratamento global de 401 (fora do ciclo de render)
+  const tokenRef = useRef<string | null>(null);
   const [user, setUser] = useState<MobileUser | null>(null);
   const [loginEmail, setLoginEmail] = useState('');
 
@@ -77,6 +89,8 @@ function AppContent() {
   // Item a abrir direto ao entrar no detalhe (vindo de "Para avaliar" ou "Pendências")
   const [detailInitialItem, setDetailInitialItem] = useState<number | null>(null);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
+  // Esfera ativa (Estadual/Federal): vai em todas as chamadas à API
+  const [sphere, setSphereState] = useState<Sphere>('estadual');
 
   // A conta de desenvolvedor é admin no servidor, mas no app não usa a área de negócio
   const isDeveloper = !!user?.is_developer;
@@ -86,8 +100,10 @@ function AppContent() {
   const isAdmin = (user?.role === 'admin' || readOnly) && !isDeveloper;
   const isFullAdmin = isAdmin && !readOnly;
   const [devProfileOpen, setDevProfileOpen] = useState(false);
-  const wa = useWaRetryQueue(token, isFullAdmin);
-  const notif = useAdminNotifications(token, isAdmin);
+  const wa = useWaRetryQueue(token, user?.id ?? null, isFullAdmin);
+  // Sininho: admin recebe atividades; usuário comum recebe as cobranças de pendência/atraso
+  const hasBell = !!user && !isDeveloper;
+  const notif = useAdminNotifications(token, hasBell);
   // Quando um anexo da fila offline chega ao servidor, atualiza a prestação aberta
   const detailIdRef = useRef<number | null>(null);
   useEffect(() => {
@@ -100,8 +116,10 @@ function AppContent() {
   useEffect(() => {
     (async () => {
       setApiUrl(await getApiUrl());
+      setSphereState(await loadStoredSphere());
       const session = await getStoredSession();
       if (session) {
+        tokenRef.current = session.token;
         setToken(session.token);
         setUser(session.user);
         setScreen(homeScreenFor(session.user));
@@ -152,7 +170,26 @@ function AppContent() {
     return () => sub.remove();
   }, []);
 
+  // Sessão expirada/revogada (401 em qualquer chamada autenticada): volta ao login com aviso.
+  // Mantém a fila de anexos e a fila de cobranças (são por usuário) para quando entrar de novo.
+  const sessionExpiredRef = useRef<(expiredToken: string) => void>(() => {});
+  useEffect(() => {
+    sessionExpiredRef.current = (expiredToken: string) => {
+      // Ignora respostas atrasadas de uma sessão que já foi encerrada
+      if (!tokenRef.current || expiredToken !== tokenRef.current) return;
+      tokenRef.current = null;
+      if (user) setLoginEmail(user.email);
+      endSession();
+      Alert.alert('Sessão expirada', 'Sua sessão expirou ou foi encerrada (por exemplo, após troca de senha). Entre novamente.');
+    };
+  });
+  useEffect(() => {
+    setUnauthorizedHandler((t) => sessionExpiredRef.current(t));
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   function handleLoggedIn(newToken: string, newUser: MobileUser) {
+    tokenRef.current = newToken;
     setToken(newToken);
     setUser(newUser);
     setScreen(homeScreenFor(newUser));
@@ -179,7 +216,18 @@ function AppContent() {
   }
 
   async function doLogout(discardUploads: boolean) {
+    const oldToken = token;
+    tokenRef.current = null;
     if (discardUploads && user) await clearPendingUploads(user.id);
+    // Cobranças WhatsApp pendentes não sobrevivem ao logout (SEC-13)
+    if (user) await saveWaRetryQueue(user.id, []).catch(() => {});
+    // Revoga o token no servidor sem travar a saída (offline: ignora após 5 s)
+    if (oldToken) apiLogout(oldToken);
+    await endSession();
+  }
+
+  /** Limpa a sessão local e volta à tela de login. */
+  async function endSession() {
     clearScreenCache();
     await clearSession();
     setToken(null);
@@ -187,6 +235,13 @@ function AppContent() {
     setDevProfileOpen(false);
     setDetail(null);
     setScreen('menu');
+  }
+
+  async function changeSphere(next: Sphere) {
+    await saveSphere(next);
+    setSphereState(next);
+    // O ano escolhido no Histórico Anual pode não existir na outra esfera
+    setHistoryYear(null);
   }
 
   async function openItem(accountabilityId: number, itemNumber: number) {
@@ -204,7 +259,7 @@ function AppContent() {
     } catch (e: unknown) {
       if (!silent) {
         setDetailInitialItem(null);
-        Alert.alert('Erro', errorMessage(e, 'Erro ao abrir prestação.'));
+        if (!isAuthError(e)) Alert.alert('Erro', errorMessage(e, 'Erro ao abrir prestação.'));
       }
     } finally {
       setDetailLoading(false);
@@ -370,7 +425,7 @@ function AppContent() {
         title={SCREEN_TITLES[screen]}
         userName={user.name}
         bell={
-          isAdmin
+          hasBell
             ? {
                 enabled: notif.enabled,
                 unread: notif.unread,
@@ -381,17 +436,22 @@ function AppContent() {
               }
             : undefined
         }
+        sphere={SPHERE_SCREENS.includes(screen) ? { value: sphere, onChange: changeSphere } : undefined}
       />
 
-      <View style={{ flex: 1 }}>{renderScreen()}</View>
+      {/* key: ao trocar a esfera, a tela é recriada e recarrega os dados */}
+      <View key={sphere} style={{ flex: 1 }}>
+        {renderScreen()}
+      </View>
 
       <BottomNav screen={screen} isAdmin={isAdmin} readOnly={readOnly} onNavigate={navigateTo} onLogout={handleLogout} />
 
-      {isAdmin && (
+      {hasBell && (
         <NotificationsModal
           visible={notifModalOpen}
           onClose={() => setNotifModalOpen(false)}
           notif={notif}
+          canToggle={isAdmin}
           onOpenItem={handleOpenNotification}
         />
       )}

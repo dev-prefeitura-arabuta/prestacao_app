@@ -59,6 +59,8 @@ class UsersAdminTest extends TestCase
             'email duplicado'    => ['email' => $existing->email],
             'email invalido'     => ['email' => 'nao-e-email'],
             'whatsapp invalido'  => ['whatsapp' => '1234'],
+            'whatsapp vazio'     => ['whatsapp' => ''],
+            'whatsapp fixo'      => ['whatsapp' => '(49) 3333-4444'],
             'senha curta'        => ['password' => '123'],
             'perfil inexistente' => ['role' => 'root'],
         ];
@@ -70,6 +72,35 @@ class UsersAdminTest extends TestCase
                 ->assertSessionHas('errors_list');
             $this->assertSame($before, User::count(), "Caso '{$label}' criou usuário");
         }
+    }
+
+    public function test_whatsapp_deve_ser_unico_em_qualquer_formato(): void
+    {
+        // Número salvo em formato antigo (só dígitos) ainda conta como duplicado.
+        $existing = $this->makeUser('user', [], ['whatsapp' => '11987654321']);
+        $other    = $this->makeUser('user', [], ['whatsapp' => '(49) 99811-0169']);
+        $this->loginAs($this->makeUser('admin'));
+        $before = User::count();
+
+        foreach (['(11) 98765-4321', '+55 11 98765-4321', '011987654321'] as $variant) {
+            $this->from('/users/create')
+                ->post('/users', $this->validPayload(['whatsapp' => $variant]))
+                ->assertRedirect('/users/create')
+                ->assertSessionHas('errors_list');
+            $this->assertSame($before, User::count(), "Duplicado '{$variant}' foi aceito");
+        }
+
+        // Editar outro usuário para um número em uso é recusado...
+        $this->post('/users/' . $other->id . '/update', [
+            'name' => $other->name, 'email' => $other->email, 'whatsapp' => '(11) 98765-4321', 'role' => 'user',
+        ])->assertSessionHas('errors_list');
+        $this->assertSame('(49) 99811-0169', $other->fresh()->whatsapp);
+
+        // ...mas o próprio usuário pode manter o número dele.
+        $this->post('/users/' . $existing->id . '/update', [
+            'name' => $existing->name, 'email' => $existing->email, 'whatsapp' => '(11) 98765-4321', 'role' => 'user',
+        ])->assertSessionHas('success');
+        $this->assertSame('(11) 98765-4321', $existing->fresh()->whatsapp);
     }
 
     public function test_admin_atualiza_usuario_sem_trocar_senha(): void
@@ -98,6 +129,7 @@ class UsersAdminTest extends TestCase
         $this->loginAs($admin);
 
         $this->post('/users/' . $admin->id . '/update', [
+            'whatsapp' => '(49) 99999-0000',
             'name'  => 'Admin Renomeado',
             'email' => $admin->email,
             'role'  => 'admin',
@@ -134,6 +166,7 @@ class UsersAdminTest extends TestCase
             ->assertDontSee('<select id="role"', false);
 
         $this->post('/users/' . $primary->id . '/update', [
+            'whatsapp' => '(49) 99999-0000',
             'name' => 'Admin Principal', 'email' => $primary->email, 'role' => 'user',
         ])->assertSessionHas('error');
         $this->post('/users/' . $primary->id . '/role', ['role' => 'user'])->assertSessionHas('error');
@@ -141,6 +174,7 @@ class UsersAdminTest extends TestCase
 
         // Os demais dados continuam editáveis
         $this->post('/users/' . $primary->id . '/update', [
+            'whatsapp' => '(49) 99999-0000',
             'name' => 'Admin Renomeado', 'email' => $primary->email, 'role' => 'admin',
         ])->assertSessionHas('success');
         $this->assertSame('Admin Renomeado', $primary->fresh()->name);
@@ -177,6 +211,7 @@ class UsersAdminTest extends TestCase
 
         $this->getJson('/api/mobile/users/' . $primary->id, $headers)->assertJsonPath('data.is_primary_admin', true);
         $this->postJson('/api/mobile/users/' . $primary->id, [
+            'whatsapp' => '(49) 99999-0000',
             'name' => $primary->name, 'email' => $primary->email, 'role' => 'user',
         ], $headers)->assertStatus(422);
         $this->assertSame('admin', $primary->fresh()->role);

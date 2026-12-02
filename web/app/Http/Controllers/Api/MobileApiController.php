@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Sphere;
+use App\Support\ActiveSphere;
 use App\Support\Role;
 use App\Exceptions\ActionException;
 use App\Http\Controllers\AnnualHistoryController;
@@ -27,10 +29,13 @@ use App\Services\MobileTokenService;
 use App\Services\OpenWaService;
 use App\Services\PasswordResetService;
 use App\Services\ProfileService;
+use App\Services\ReminderBellService;
 use App\Rules\BrazilianPhone;
+use App\Rules\UniqueWhatsapp;
 use App\Support\Actor;
 use App\Support\DateInput;
 use App\Support\Phone;
+use App\Support\PhotoStamp;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -184,7 +189,8 @@ class MobileApiController extends Controller
             $user = $profiles->update(
                 $request->user(),
                 $request->only(['name', 'email', 'whatsapp', 'new_password', 'confirm_password']),
-                $request->file('avatar')
+                $request->file('avatar'),
+                MobileTokenService::extractToken($request)
             );
         } catch (ValidationException $e) {
             return response()->json(['success' => false, 'error' => $e->validator->errors()->first()], 422);
@@ -266,12 +272,25 @@ class MobileApiController extends Controller
                 'total_items'       => $row['visible_total'],
                 'progress'          => $row['progress'],
             ];
-        }, $listing->activeFor(Actor::fromUser($request->user())));
+        }, $listing->activeFor(Actor::fromUser($request->user()), ActiveSphere::current()));
 
         return response()->json([
             'success' => true,
+            'sphere'  => ActiveSphere::current()->value,
             'data'    => $items,
         ]);
+    }
+
+    /** Checklist da esfera ativa (cabeçalho X-Sphere), usado ao criar uma prestação no app. */
+    public function checklistItems()
+    {
+        $sphere = ActiveSphere::current();
+        $items  = [];
+        foreach (Accountability::getItems($sphere) as $num => $label) {
+            $items[] = ['item_number' => (int) $num, 'title' => rtrim((string) $label, ';.')];
+        }
+
+        return response()->json(['success' => true, 'sphere' => $sphere->value, 'data' => $items]);
     }
 
     public function createAccountability(Request $request)
@@ -299,22 +318,22 @@ class MobileApiController extends Controller
             return response()->json(['success' => false, 'error' => 'A descrição deve ter no máximo 5000 caracteres.'], 422);
         }
 
+        $sphere = ActiveSphere::current();
+        if (Accountability::getItems($sphere) === []) {
+            return response()->json(['success' => false, 'error' => "Cadastre os itens do checklist {$sphere->label()} no painel web antes de criar uma prestação."], 422);
+        }
+
         $rawEnabledItems = $request->input('enabled_items');
-        $enabledItems    = [];
-        if (is_array($rawEnabledItems) && ! empty($rawEnabledItems)) {
-            foreach ($rawEnabledItems as $num) {
-                $n = (int) $num;
-                if ($n >= 1 && $n <= 24) {
-                    $enabledItems[$n] = $n;
-                }
-            }
-            $enabledItems = array_values($enabledItems);
-        } else {
-            $enabledItems = array_keys(Accountability::getItems());
+        $enabledItems    = is_array($rawEnabledItems) && ! empty($rawEnabledItems)
+            ? Accountability::sanitizeEnabledItems($rawEnabledItems, $sphere)
+            : array_keys(Accountability::getItems($sphere));
+        if (empty($enabledItems)) {
+            return response()->json(['success' => false, 'error' => 'Selecione pelo menos um item do checklist.'], 422);
         }
 
         try {
             $acc = Accountability::create([
+                'sphere'        => $sphere->value,
                 'title'         => $title,
                 'description'   => $description !== '' ? $description : null,
                 'deadline'      => $deadline,
@@ -322,7 +341,7 @@ class MobileApiController extends Controller
                 'enabled_items' => json_encode($enabledItems),
             ]);
 
-            AccountabilityHistory::log((int) $acc->id, (int) $user->id, 'Prestação de contas criada via Mobile com ' . count($enabledItems) . ' item(ns) habilitado(s)');
+            AccountabilityHistory::log((int) $acc->id, (int) $user->id, "Prestação de contas {$sphere->label()} criada via Mobile com " . count($enabledItems) . ' item(ns) habilitado(s)');
 
             return response()->json([
                 'success' => true,
@@ -333,7 +352,9 @@ class MobileApiController extends Controller
                 ],
             ], 201);
         } catch (Throwable $e) {
-            return response()->json(['success' => false, 'error' => 'Erro ao criar prestação: ' . $e->getMessage()], 500);
+            report($e);
+
+            return response()->json(['success' => false, 'error' => 'Erro ao criar prestação. Tente novamente.'], 500);
         }
     }
 
@@ -347,12 +368,13 @@ class MobileApiController extends Controller
         }
 
         $acc          = $accObj->toArray();
+        $sphere       = Accountability::sphereOf($acc);
         // Visualizador vê a prestação como o administrador
         $isAdmin      = Role::seesAll($user->role ?? null);
         $enabledItems = Accountability::getEnabledItemsForAccountability($acc);
         $allowedItems = $isAdmin
             ? array_keys($enabledItems)
-            : array_values(array_intersect(UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id), array_keys($enabledItems)));
+            : array_values(array_intersect(UserAccountabilityPermission::getAllowedItemsForUser((int) $user->id, $sphere), array_keys($enabledItems)));
 
         $attsByItem = [];
         foreach (AccountabilityAttachment::where('accountability_id', $id)->orderBy('id', 'desc')->get() as $att) {
@@ -362,7 +384,7 @@ class MobileApiController extends Controller
                 'file_ext'      => (string) $att->file_ext,
                 'file_size'     => (int) $att->file_size,
                 'created_at'    => (string) ($att->created_at ?? ''),
-            ];
+            ] + self::attachmentLocation($att);
         }
 
         $statuses = [];
@@ -411,7 +433,7 @@ class MobileApiController extends Controller
                     'whatsapp' => (string) ($u->whatsapp ?? ''),
                 ];
             }
-            foreach (UserAccountabilityPermission::all() as $perm) {
+            foreach (UserAccountabilityPermission::where('sphere', $sphere->value)->get() as $perm) {
                 $uid = (int) $perm->user_id;
                 $in  = (int) $perm->item_number;
                 if (isset($nonAdminUsers[$uid])) {
@@ -463,6 +485,7 @@ class MobileApiController extends Controller
             'success' => true,
             'data'    => [
                 'id'               => (int) $acc['id'],
+                'sphere'           => $sphere->value,
                 'title'            => (string) ($acc['title'] ?? ''),
                 'description'      => (string) ($acc['description'] ?? ''),
                 'deadline'         => ! empty($acc['deadline']) ? date('d/m/Y', strtotime((string) $acc['deadline'])) : 'Não definido',
@@ -548,7 +571,9 @@ class MobileApiController extends Controller
                 'admin_wa_links'            => $adminWaLinks,
             ]);
         } catch (Throwable $e) {
-            return response()->json(['success' => false, 'error' => 'Erro ao confirmar envio: ' . $e->getMessage()], 500);
+            report($e);
+
+            return response()->json(['success' => false, 'error' => 'Erro ao confirmar envio. Tente novamente.'], 500);
         }
     }
 
@@ -579,7 +604,7 @@ class MobileApiController extends Controller
         if ($customText !== '') {
             $text = $customText;
         } else {
-            $allItems = Accountability::getItems();
+            $allItems = Accountability::getItems(Accountability::sphereById($id));
             if ($itemNumber > 0 && isset($allItems[$itemNumber])) {
                 $itemLabel = rtrim((string) $allItems[$itemNumber], ';.');
                 $numPad    = str_pad((string) $itemNumber, 2, '0', STR_PAD_LEFT);
@@ -595,29 +620,65 @@ class MobileApiController extends Controller
             }
         }
 
+        // Sininho do usuário cobrado (vale para envio pelo servidor ou pelo WhatsApp do celular do admin)
+        $bell = app(ReminderBellService::class);
+        if ($itemNumber <= 0 && $customText !== '') {
+            // Cobrança geral de "Pendências por Pessoa": uma notificação por prestação pendente
+            $bell->notifyAllPending((int) $targetUser->id, Accountability::sphereById($id), (string) $admin->name);
+        } else {
+            $bell->notify(
+                (int) $targetUser->id,
+                $id,
+                (string) $acc->title,
+                $itemNumber > 0 ? [$itemNumber] : [],
+                ! empty($acc->deadline) && date('Y-m-d', strtotime((string) $acc->deadline)) < date('Y-m-d'),
+                ! empty($acc->deadline) ? $deadline : null,
+                (string) $admin->name
+            );
+        }
+
         $waUrl      = 'https://wa.me/' . $digits . '?text=' . rawurlencode($text);
         $sentViaApi = false;
         $apiNote    = '';
 
+        // BUS-03: OpenWA desligado no servidor → 409 com code "whatsapp_disabled" (não adianta o app
+        // repetir; ele oferece o wa_url para enviar pelo WhatsApp do celular). Nada é auditado.
+        $waCfg = null;
         try {
             $waCfg = WhatsappConfig::first();
-            if ($waCfg && (int) ($waCfg->status ?? 0) === 1) {
-                $waService = new OpenWaService();
-                $res       = $waService->sendText($digits, $text);
-                if (! empty($res['success'])) {
-                    $sentViaApi = true;
-                } else {
-                    $apiNote = (string) ($res['error'] ?? 'API WhatsApp indisponível no servidor.');
-                }
-            } else {
-                $apiNote = 'API OpenWA não ativa no servidor; abrindo WhatsApp no celular.';
-            }
         } catch (Throwable $e) {
-            $apiNote = $e->getMessage();
+            report($e);
+        }
+        if ($waCfg === null || (int) ($waCfg->status ?? 0) !== 1) {
+            return response()->json([
+                'success'      => false,
+                'code'         => 'whatsapp_disabled',
+                'error'        => 'O envio automático pelo WhatsApp está desativado no servidor.',
+                'sent_via_api' => false,
+                'wa_url'       => $waUrl,
+                'text'         => $text,
+            ], 409);
         }
 
-        $itemInfo = $itemNumber > 0 ? " (Item {$itemNumber})" : '';
-        AccountabilityHistory::log($id, (int) $admin->id, "Enviou cobrança/lembrete via WhatsApp para {$targetUser->name}{$itemInfo}");
+        try {
+            $res = (new OpenWaService())->sendText($digits, $text);
+            if (! empty($res['success'])) {
+                $sentViaApi = true;
+            } else {
+                // O detalhe do gateway (corpo HTTP, caminhos) fica só no log
+                Log::warning('Cobrança WhatsApp não entregue pelo OpenWA: ' . (string) ($res['error'] ?? 'sem detalhe'));
+                $apiNote = 'Não foi possível enviar pelo WhatsApp do servidor agora.';
+            }
+        } catch (Throwable $e) {
+            report($e);
+            $apiNote = 'Não foi possível enviar pelo WhatsApp do servidor agora.';
+        }
+
+        // Auditoria só quando a mensagem foi realmente entregue ao gateway
+        if ($sentViaApi) {
+            $itemInfo = $itemNumber > 0 ? " (Item {$itemNumber})" : '';
+            AccountabilityHistory::log($id, (int) $admin->id, "Enviou cobrança/lembrete via WhatsApp para {$targetUser->name}{$itemInfo}");
+        }
 
         return response()->json([
             'success'      => true,
@@ -674,7 +735,7 @@ class MobileApiController extends Controller
 
     public function reviewQueue(ItemReviewService $review)
     {
-        return response()->json(['success' => true, 'data' => $review->reviewQueue()]);
+        return response()->json(['success' => true, 'data' => $review->reviewQueue(ActiveSphere::current())]);
     }
 
     public function pendingByUser(PendingByUserService $pending)
@@ -683,7 +744,7 @@ class MobileApiController extends Controller
             $row['reminder_text'] = $pending->reminderText($row);
 
             return $row;
-        }, $pending->build());
+        }, $pending->build(ActiveSphere::current()));
 
         return response()->json(['success' => true, 'data' => $rows]);
     }
@@ -715,8 +776,24 @@ class MobileApiController extends Controller
         }
 
         try {
+            // Fotos tiradas pela câmera do app chegam com a posição GPS do aparelho
+            $location = AttachmentService::parseLocation(
+                $request->input('latitude'),
+                $request->input('longitude'),
+                $request->input('location_accuracy')
+            );
             $attachments->assertCanUpload($actor, $id, $itemNumber);
-            $att = $attachments->store($actor, $id, $itemNumber, $file, $clientUploadId !== '' ? $clientUploadId : null);
+            $att = $attachments->store(
+                $actor,
+                $id,
+                $itemNumber,
+                $file,
+                $clientUploadId !== '' ? $clientUploadId : null,
+                $location,
+                // Hora da captura no aparelho (a fila offline envia depois) e endereço aproximado
+                $location !== null ? PhotoStamp::parseCapturedAt($request->input('captured_at')) : null,
+                $location !== null ? PhotoStamp::parseAddress($request->input('location_address')) : null
+            );
         } catch (ActionException $e) {
             return $this->actionError($e);
         } catch (Throwable $e) {
@@ -740,6 +817,18 @@ class MobileApiController extends Controller
             'original_name' => (string) $att->original_name,
             'file_ext'      => (string) $att->file_ext,
             'file_size'     => (int) $att->file_size,
+        ] + self::attachmentLocation($att);
+    }
+
+    /** Posição GPS da foto (null quando o anexo não tem localização). */
+    private static function attachmentLocation(AccountabilityAttachment $att): array
+    {
+        $hasLocation = $att->latitude !== null && $att->longitude !== null;
+
+        return [
+            'latitude'          => $hasLocation ? (float) $att->latitude : null,
+            'longitude'         => $hasLocation ? (float) $att->longitude : null,
+            'location_accuracy' => $hasLocation && $att->location_accuracy !== null ? (int) $att->location_accuracy : null,
         ];
     }
 
@@ -781,7 +870,7 @@ class MobileApiController extends Controller
         }
 
         $byYear = [];
-        foreach (Accountability::orderBy('created_at', 'desc')->get()->toArray() as $acc) {
+        foreach (Accountability::ofSphere(ActiveSphere::current())->orderBy('created_at', 'desc')->get()->toArray() as $acc) {
             $aid = (int) $acc['id'];
             if (! Accountability::isFinalized($acc, $statusByAcc[$aid] ?? [])) {
                 continue;
@@ -841,7 +930,7 @@ class MobileApiController extends Controller
         }
 
         $list = [];
-        foreach (Accountability::orderBy('id', 'desc')->get()->toArray() as $acc) {
+        foreach (Accountability::ofSphere(ActiveSphere::current())->orderBy('id', 'desc')->get()->toArray() as $acc) {
             $aid = (int) $acc['id'];
             if (($attCounts[$aid] ?? 0) <= 0) {
                 continue;
@@ -873,7 +962,8 @@ class MobileApiController extends Controller
                 $usersMap[(int) $u->id] = (string) $u->name;
             }
 
-            foreach (AccountabilityHistory::orderBy('id', 'desc')->limit(40)->get() as $h) {
+            $sphereIds = Accountability::withTrashed()->ofSphere(ActiveSphere::current())->select('id');
+            foreach (AccountabilityHistory::whereIn('accountability_id', $sphereIds)->orderBy('id', 'desc')->limit(40)->get() as $h) {
                 $rows[] = [
                     'id'                => (int) $h->id,
                     'accountability_id' => (int) ($h->accountability_id ?? 0),
@@ -915,13 +1005,17 @@ class MobileApiController extends Controller
             return response()->json(['success' => false, 'error' => 'Usuário não encontrado.'], 404);
         }
 
-        $allowed  = UserAccountabilityPermission::getAllowedItemsForUser($id);
-        $allItems = [];
-        foreach (Accountability::getItems() as $num => $label) {
-            $allItems[] = [
-                'item_number' => (int) $num,
-                'title'       => rtrim((string) $label, ';.'),
-            ];
+        // Permissões e checklist de cada esfera (Estadual/Federal)
+        $allowedBySphere = UserAccountabilityPermission::getAllowedItemsBySphere($id);
+        $catalogs        = [];
+        foreach (Sphere::cases() as $sphere) {
+            $catalogs[$sphere->value] = [];
+            foreach (Accountability::getItems($sphere) as $num => $label) {
+                $catalogs[$sphere->value][] = [
+                    'item_number' => (int) $num,
+                    'title'       => rtrim((string) $label, ';.'),
+                ];
+            }
         }
 
         return response()->json([
@@ -934,8 +1028,11 @@ class MobileApiController extends Controller
                 'role'          => (string) ($target->role ?? 'user'),
                 // Administrador principal: o app trava a troca de perfil
                 'is_primary_admin' => $target->isPrimaryAdmin(),
-                'allowed_items' => array_map('intval', $allowed),
-                'all_items'     => $allItems,
+                // Formato antigo (apps desatualizados): só o Estadual
+                'allowed_items' => array_map('intval', $allowedBySphere[Sphere::DEFAULT->value] ?? []),
+                'all_items'     => $catalogs[Sphere::DEFAULT->value],
+                'allowed_items_by_sphere' => $allowedBySphere,
+                'catalogs'      => $catalogs,
             ],
         ]);
     }
@@ -953,7 +1050,7 @@ class MobileApiController extends Controller
         $validator = Validator::make($request->all(), [
             'name'     => 'required|min:3|max:100',
             'email'    => "required|email|max:100|unique:users,email,{$id}",
-            'whatsapp' => ['nullable', 'max:30', new BrazilianPhone()],
+            'whatsapp' => ['required', 'max:30', new BrazilianPhone(mobileOnly: true), new UniqueWhatsapp($id)],
             'role'     => 'required|in:admin,user,viewer',
             'password' => 'nullable|min:6',
         ], [
@@ -962,6 +1059,7 @@ class MobileApiController extends Controller
             'email.required' => 'O e-mail é obrigatório.',
             'email.email'    => 'Informe um e-mail válido.',
             'email.unique'   => 'Este e-mail já está em uso por outro usuário.',
+            'whatsapp.required'   => 'O WhatsApp (celular) é obrigatório.',
             'whatsapp.max'   => 'O WhatsApp deve ter no máximo 30 caracteres.',
             'role.required'  => 'Selecione o perfil do usuário.',
             'password.min'   => 'A nova senha deve ter pelo menos 6 caracteres.',
@@ -995,15 +1093,23 @@ class MobileApiController extends Controller
 
             $target->update($data);
 
-            $allowedItems = (array) ($request->input('allowed_items') ?? []);
-            UserAccountabilityPermission::syncUserPermissions($id, $allowedItems);
+            if ($newPassword !== '') {
+                // Mantém a sessão deste aparelho se o administrador trocou a própria senha
+                $keep = (int) $auth->id === (int) $target->id ? MobileTokenService::extractToken($request) : null;
+                (new MobileTokenService())->revokeAllFor((int) $target->id, $keep);
+            }
+
+            // Aceita {estadual: [...], federal: [...]} ou a lista simples dos apps antigos (= Estadual)
+            UserAccountabilityPermission::syncFromInput($id, $request->input('allowed_items') ?? []);
 
             return response()->json([
                 'success' => true,
                 'message' => 'Usuário e permissões atualizados com sucesso!',
             ]);
         } catch (Throwable $e) {
-            return response()->json(['success' => false, 'error' => 'Erro ao atualizar usuário: ' . $e->getMessage()], 500);
+            report($e);
+
+            return response()->json(['success' => false, 'error' => 'Erro ao atualizar usuário. Tente novamente.'], 500);
         }
     }
 
@@ -1043,7 +1149,10 @@ class MobileApiController extends Controller
         $user = $request->user();
 
         try {
-            $enabled = $user->notifications_enabled === null ? true : (bool) $user->notifications_enabled;
+            // Pausar alertas é opção só do administrador; usuário comum sempre recebe as cobranças
+            $enabled = ! Role::seesAll($user->role) || $user->notifications_enabled === null
+                ? true
+                : (bool) $user->notifications_enabled;
             $rows    = AdminNotification::where('user_id', (int) $user->id)
                 ->orderBy('id', 'desc')
                 ->limit(30)
@@ -1082,6 +1191,9 @@ class MobileApiController extends Controller
     public function toggleNotifications(Request $request)
     {
         $user = $request->user();
+        if (! Role::seesAll($user->role)) {
+            return response()->json(['success' => false, 'error' => 'Apenas administradores podem pausar as notificações.'], 403);
+        }
 
         $newValue = $request->has('enabled')
             ? (bool) $request->input('enabled')

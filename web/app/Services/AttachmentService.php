@@ -9,7 +9,9 @@ use App\Models\AccountabilityHistory;
 use App\Models\AccountabilityItemStatus;
 use App\Models\AccountabilitySpreadsheetEntry;
 use App\Support\Actor;
+use App\Support\PhotoStamp;
 use App\Support\UploadedFiles;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
@@ -42,6 +44,8 @@ class AttachmentService
         }
 
         if (! $actor->isAdmin) {
+            self::assertOpenForUser($acc);
+
             if (! $actor->canAccessItem($itemNumber, $acc->sphere)) {
                 throw ActionException::forbidden("Você não possui permissão para anexar arquivos no Item {$itemNumber}.");
             }
@@ -55,6 +59,21 @@ class AttachmentService
     }
 
     /**
+     * Usuário comum só atua em prestação ativa: pausada ou finalizada bloqueia anexo e envio.
+     *
+     * @throws ActionException
+     */
+    public static function assertOpenForUser(Accountability $acc): void
+    {
+        if (! empty($acc->is_paused)) {
+            throw ActionException::forbidden('Esta prestação de contas está pausada.');
+        }
+        if ($acc->isFinalizedNow()) {
+            throw ActionException::forbidden('Esta prestação de contas já foi finalizada.');
+        }
+    }
+
+    /**
      * Valida e grava um arquivo enviado. Não registra histórico (o chamador agrupa os envios).
      *
      * @throws ActionException
@@ -64,7 +83,10 @@ class AttachmentService
         int $accountabilityId,
         int $itemNumber,
         UploadedFile $file,
-        ?string $clientUploadId = null
+        ?string $clientUploadId = null,
+        ?array $location = null,
+        ?CarbonImmutable $capturedAt = null,
+        ?string $address = null
     ): AccountabilityAttachment {
         $actor->assertCanWrite();
         $ext = UploadedFiles::validate($file, self::ALLOWED_EXTENSIONS, self::MAX_BYTES, self::INVALID_TYPE_MSG);
@@ -77,6 +99,19 @@ class AttachmentService
         $newName      = time() . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
         $file->move(storage_path('app/' . $relDir), $newName);
 
+        // Foto geolocalizada: carimba data/hora e posição na própria imagem
+        if ($location !== null && in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $fullPath = storage_path('app/' . $relDir . '/' . $newName);
+            try {
+                if (PhotoStamp::apply($fullPath, $ext, $location, $capturedAt ?? PhotoStamp::parseCapturedAt(null), $address)) {
+                    $size = (int) filesize($fullPath);
+                }
+            } catch (Throwable $e) {
+                // Sem carimbo a foto continua válida: a posição fica gravada no banco
+                report($e);
+            }
+        }
+
         return AccountabilityAttachment::create([
             'accountability_id' => $accountabilityId,
             'item_number'       => $itemNumber,
@@ -87,6 +122,9 @@ class AttachmentService
             'file_path'         => $relDir . '/' . $newName,
             'file_ext'          => $ext,
             'file_size'         => $size,
+            'latitude'          => $location['latitude'] ?? null,
+            'longitude'         => $location['longitude'] ?? null,
+            'location_accuracy' => $location['accuracy'] ?? null,
             'created_at'        => now()->format('Y-m-d H:i:s'),
         ]);
     }
@@ -100,6 +138,35 @@ class AttachmentService
         return AccountabilityAttachment::where('client_upload_id', $clientUploadId)
             ->where('user_id', $actor->id)
             ->first();
+    }
+
+    /**
+     * Localização GPS enviada pelo app junto com a foto. Devolve null se não veio nada
+     * e lança ActionException se veio incompleta ou fora da faixa válida.
+     *
+     * @return array{latitude: float, longitude: float, accuracy: ?int}|null
+     *
+     * @throws ActionException
+     */
+    public static function parseLocation(mixed $lat, mixed $lng, mixed $accuracy): ?array
+    {
+        $lat = trim((string) $lat);
+        $lng = trim((string) $lng);
+        if ($lat === '' && $lng === '') {
+            return null;
+        }
+        if (! is_numeric($lat) || ! is_numeric($lng)
+            || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+            throw new ActionException('Localização da foto inválida.', 422);
+        }
+
+        $acc = is_numeric($accuracy) && (float) $accuracy >= 0 ? (int) round((float) $accuracy) : null;
+
+        return [
+            'latitude'  => round((float) $lat, 7),
+            'longitude' => round((float) $lng, 7),
+            'accuracy'  => $acc,
+        ];
     }
 
     /** Identificador aceito: 8 a 64 caracteres entre letras, números, "-" e "_". */

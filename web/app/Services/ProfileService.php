@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\ActionException;
 use App\Models\User;
 use App\Rules\BrazilianPhone;
+use App\Rules\UniqueWhatsapp;
 use App\Support\Phone;
 use App\Support\UploadedFiles;
 use Illuminate\Http\UploadedFile;
@@ -22,18 +23,20 @@ class ProfileService
 
     /**
      * @param array<string, mixed> $input name, email, whatsapp, new_password, confirm_password
+     * @param string|null $keepMobileToken Ao trocar a senha pelo app, mantém o token do próprio aparelho
+     *                                     (os demais tokens do usuário são revogados).
      *
      * @throws ValidationException
      * @throws ActionException
      */
-    public function update(User $user, array $input, ?UploadedFile $avatar = null): User
+    public function update(User $user, array $input, ?UploadedFile $avatar = null, ?string $keepMobileToken = null): User
     {
         $userId = (int) $user->id;
 
         Validator::make($input, [
             'name'             => 'required|min:3|max:100',
             'email'            => "required|email|max:100|unique:users,email,{$userId}",
-            'whatsapp'         => ['nullable', 'max:30', new BrazilianPhone()],
+            'whatsapp'         => ['required', 'max:30', new BrazilianPhone(mobileOnly: true), new UniqueWhatsapp($userId)],
             'new_password'     => 'nullable|min:6',
             'confirm_password' => 'same:new_password',
         ], [
@@ -42,6 +45,7 @@ class ProfileService
             'email.required'        => 'O e-mail é obrigatório.',
             'email.email'           => 'Informe um e-mail válido.',
             'email.unique'          => 'Este e-mail já está sendo utilizado por outro usuário.',
+            'whatsapp.required'          => 'O WhatsApp (celular) é obrigatório.',
             'whatsapp.max'          => 'O número de WhatsApp deve ter no máximo 30 caracteres.',
             'new_password.min'      => 'A nova senha deve ter pelo menos 6 caracteres.',
             'confirm_password.same' => 'A confirmação de senha não confere com a nova senha.',
@@ -66,6 +70,10 @@ class ProfileService
         }
 
         $user->update($data);
+
+        if (isset($data['password_hashed'])) {
+            (new MobileTokenService())->revokeAllFor($userId, $keepMobileToken);
+        }
 
         return $user->refresh();
     }

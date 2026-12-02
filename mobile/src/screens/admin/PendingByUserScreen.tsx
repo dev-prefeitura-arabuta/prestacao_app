@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Linking, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { PendingPersonItem, PendingPersonRow, apiGetPendingByUser, apiRemindWhatsapp, isNetworkError } from '../../api';
+import { PendingPersonItem, PendingPersonRow, apiGetPendingByUser, apiRemindWhatsapp, isAuthError, isNetworkError } from '../../api';
 import { EmptyState } from '../../components/ui';
 import { useScreenData } from '../../hooks/useScreenData';
 import { styles } from '../../theme/styles';
@@ -58,8 +58,11 @@ export function PendingByUserScreen({
         Alert.alert('Cobrança enviada', res.message);
       } else if (res.wa_url) {
         await Linking.openURL(res.wa_url);
+      } else {
+        Alert.alert('Atenção', res.message);
       }
     } catch (e: unknown) {
+      if (isAuthError(e)) return; // sessão expirada: o App já voltou ao login
       Alert.alert('Atenção', isNetworkError(e) ? 'Sem conexão. Tente quando estiver online.' : errorMessage(e, 'Não foi possível cobrar.'));
     } finally {
       setRemindingId(null);

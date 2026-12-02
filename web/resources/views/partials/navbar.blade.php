@@ -307,9 +307,9 @@ $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Presta
     </a>
 
     <div class="top-navbar-right">
-        <?php if ($uRole === 'admin' && ! session('is_developer')): ?>
+        <?php if ($uId > 0 && ! session('is_developer')): /* sininho: admin (atividades) e usuário (cobranças) */ ?>
             <div class="notif-wrap" id="adminNotifWrap">
-                <button type="button" class="notif-bell-btn" id="adminNotifBellBtn" title="Notificações de atividades concluídas">
+                <button type="button" class="notif-bell-btn" id="adminNotifBellBtn" title="Notificações">
                     <i class="fa-solid fa-bell" id="adminNotifBellIcon"></i>
                     <span class="notif-badge" id="adminNotifBadge">0</span>
                 </button>
@@ -320,10 +320,12 @@ $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Presta
                             Marcar lidas
                         </button>
                     </div>
+                    <?php if ($uRole === 'admin'): ?>
                     <div class="notif-toggle-bar">
                         <span>Receber alertas de atividades</span>
                         <button type="button" class="notif-toggle-btn active" id="adminNotifToggleBtn">Ativas</button>
                     </div>
+                    <?php endif; ?>
                     <div class="notif-list" id="adminNotifList">
                         <div class="notif-empty">Carregando notificações...</div>
                     </div>
@@ -360,7 +362,7 @@ $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Presta
         </form>
     </div>
 </nav>
-<?php if ($uRole === 'admin' && ! session('is_developer')): ?>
+<?php if ($uId > 0 && ! session('is_developer')): /* sininho: admin (atividades) e usuário (cobranças) */ ?>
 <script>
 (function () {
     const csrfToken = '<?= csrf_token() ?>';
@@ -390,18 +392,16 @@ $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Presta
         if (notifEnabled) {
             bellBtn.classList.remove('muted');
             bellIcon.className = 'fa-solid fa-bell';
-            toggleBtn.classList.add('active');
-            toggleBtn.textContent = 'Ativas';
+            if (toggleBtn) { toggleBtn.classList.add('active'); toggleBtn.textContent = 'Ativas'; }
         } else {
             bellBtn.classList.add('muted');
             bellIcon.className = 'fa-solid fa-bell-slash';
-            toggleBtn.classList.remove('active');
-            toggleBtn.textContent = 'Pausadas';
+            if (toggleBtn) { toggleBtn.classList.remove('active'); toggleBtn.textContent = 'Pausadas'; }
         }
 
         const items = Array.isArray(data.items) ? data.items : [];
         if (items.length === 0) {
-            listEl.innerHTML = '<div class="notif-empty">Nenhuma atividade concluída registrada ainda.</div>';
+            listEl.innerHTML = '<div class="notif-empty"><?= $uRole === 'admin' ? 'Nenhuma atividade concluída registrada ainda.' : 'Nenhuma notificação por enquanto.' ?></div>';
             return;
         }
 
@@ -456,7 +456,7 @@ $title   = $pageTitle ?? ($uRole === 'admin' ? 'Painel Administrativo' : 'Presta
         }
     });
 
-    toggleBtn.addEventListener('click', function () {
+    if (toggleBtn) toggleBtn.addEventListener('click', function () {
         fetch('<?= site_url('notifications/toggle') ?>', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },

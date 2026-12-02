@@ -26,6 +26,24 @@ class User extends Model
         'is_primary_admin' => 'boolean',
     ];
 
+    /**
+     * SEC-05: mudança de perfil ou exclusão derruba as sessões do app (o token volta a ser emitido no
+     * próximo login, já com o perfil novo). Troca de senha é tratada nos services, que sabem qual
+     * token do próprio aparelho manter.
+     */
+    protected static function booted(): void
+    {
+        static::updated(static function (self $user): void {
+            if ($user->wasChanged('role')) {
+                MobileToken::where('user_id', (int) $user->id)->delete();
+            }
+        });
+
+        static::deleted(static function (self $user): void {
+            MobileToken::where('user_id', (int) $user->id)->delete();
+        });
+    }
+
     public function isDeveloper(): bool
     {
         return (bool) ($this->is_developer ?? false);

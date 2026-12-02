@@ -39,16 +39,16 @@ class OllamaService
 
     public function loadConfig(): array
     {
-        $envProvider   = trim((string) (getenv('AI_PROVIDER') ?: $_ENV['AI_PROVIDER'] ?? 'gemini'));
-        $envGeminiKey  = trim((string) (getenv('GEMINI_API_KEY') ?: $_ENV['GEMINI_API_KEY'] ?? ''), " '\"");
-        $envGeminiMod  = trim((string) (getenv('GEMINI_MODEL') ?: $_ENV['GEMINI_MODEL'] ?? 'gemini-3.8-flash'), " '\"");
-        $envOrKey      = trim((string) (getenv('OPENROUTER_API_KEY') ?: $_ENV['OPENROUTER_API_KEY'] ?? ''), " '\"");
-        $envOrMod      = trim((string) (getenv('OPENROUTER_MODEL') ?: $_ENV['OPENROUTER_MODEL'] ?? 'qwen/qwen2.5-vl-72b-instruct:free'), " '\"");
-        $envGroqKey    = trim((string) (getenv('GROQ_API_KEY') ?: $_ENV['GROQ_API_KEY'] ?? ''), " '\"");
-        $envGroqMod    = trim((string) (getenv('GROQ_MODEL') ?: $_ENV['GROQ_MODEL'] ?? 'meta-llama/llama-4-scout-17b-16e-instruct'), " '\"");
-        $envOllamaUrl  = trim((string) (getenv('OLLAMA_BASE_URL') ?: $_ENV['OLLAMA_BASE_URL'] ?? 'http://127.0.0.1:11434'), " '\"");
-        $envOllamaMod  = trim((string) (getenv('OLLAMA_MODEL') ?: $_ENV['OLLAMA_MODEL'] ?? 'qwen3-vl:8b'), " '\"");
-        $envTimeout    = (int) (getenv('AI_TIMEOUT') ?: $_ENV['AI_TIMEOUT'] ?? 180);
+        $envProvider   = trim((string) (config('services.ai.provider') ?? 'gemini'));
+        $envGeminiKey  = trim((string) (config('services.ai.gemini.key') ?? ''), " '\"");
+        $envGeminiMod  = trim((string) (config('services.ai.gemini.model') ?? 'gemini-3.8-flash'), " '\"");
+        $envOrKey      = trim((string) (config('services.ai.openrouter.key') ?? ''), " '\"");
+        $envOrMod      = trim((string) (config('services.ai.openrouter.model') ?? 'qwen/qwen2.5-vl-72b-instruct:free'), " '\"");
+        $envGroqKey    = trim((string) (config('services.ai.groq.key') ?? ''), " '\"");
+        $envGroqMod    = trim((string) (config('services.ai.groq.model') ?? 'meta-llama/llama-4-scout-17b-16e-instruct'), " '\"");
+        $envOllamaUrl  = trim((string) (config('services.ai.ollama.base_url') ?? 'http://127.0.0.1:11434'), " '\"");
+        $envOllamaMod  = trim((string) (config('services.ai.ollama.model') ?? 'qwen3-vl:8b'), " '\"");
+        $envTimeout    = (int) (config('services.ai.timeout') ?: 180);
 
         $defaults = [
             'provider'           => $envProvider !== '' ? strtolower($envProvider) : 'gemini',

@@ -8,7 +8,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Restringe rotas Web (sessão) a administradores. Usar depois de 'auth.session'.
+ * Restringe rotas Web (sessão) a administradores. Usar depois de 'auth.session', que recarrega
+ * o perfil do banco a cada requisição (SEC-09): o papel lido aqui nunca está desatualizado.
  *
  * 'admin:viewer' também libera o Visualizador (telas de consulta das prestações).
  * As gravações dele continuam barradas pelo middleware 'readonly'.

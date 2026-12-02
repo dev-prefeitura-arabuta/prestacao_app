@@ -149,4 +149,21 @@ class Accountability extends Model
 
         return $confirmed >= $totalEnabled;
     }
+
+    /** Status gravados dos itens desta prestação: [item_number => status]. */
+    public function itemStatusMap(): array
+    {
+        $map = [];
+        foreach (AccountabilityItemStatus::where('accountability_id', $this->id)->get(['item_number', 'status']) as $row) {
+            $map[(int) $row->item_number] = (string) $row->status;
+        }
+
+        return $map;
+    }
+
+    /** Finalizada agora (status de conclusão ou todos os itens habilitados confirmados). */
+    public function isFinalizedNow(): bool
+    {
+        return self::isFinalized($this->toArray(), $this->itemStatusMap());
+    }
 }

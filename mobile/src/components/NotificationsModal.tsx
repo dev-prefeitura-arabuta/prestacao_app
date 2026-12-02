@@ -7,17 +7,22 @@ import { COLORS } from '../theme/colors';
 import { styles } from '../theme/styles';
 import { FormModal } from './FormModal';
 
-/** Modal do sininho: liga/desliga alertas, marca como lidas e abre a prestação relacionada. */
+/**
+ * Modal do sininho: marca como lidas e abre a prestação relacionada.
+ * canToggle: só o administrador pode pausar os alertas (usuário comum sempre recebe as cobranças).
+ */
 export function NotificationsModal({
   visible,
   onClose,
   notif,
   onOpenItem,
+  canToggle = true,
 }: {
   visible: boolean;
   onClose: () => void;
   notif: AdminNotificationsState;
   onOpenItem: (it: AdminNotificationItem) => void;
+  canToggle?: boolean;
 }) {
   return (
     <FormModal
@@ -32,6 +37,7 @@ export function NotificationsModal({
         />
       }
     >
+      {canToggle && (
       <View style={styles.notifToggleRow}>
         <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.text, flex: 1 }}>
           Alertas de atividades concluídas
@@ -45,6 +51,7 @@ export function NotificationsModal({
           </Text>
         </TouchableOpacity>
       </View>
+      )}
 
       {notif.unread > 0 && (
         <TouchableOpacity style={{ alignSelf: 'flex-end', marginBottom: 8 }} onPress={notif.markAllRead}>
@@ -55,7 +62,7 @@ export function NotificationsModal({
       <ScrollView style={{ maxHeight: 360 }}>
         {notif.items.length === 0 ? (
           <Text style={[styles.emptyText, { marginTop: 18, marginBottom: 18 }]}>
-            Nenhuma atividade concluída registrada ainda.
+            {canToggle ? 'Nenhuma atividade concluída registrada ainda.' : 'Nenhuma notificação por enquanto.'}
           </Text>
         ) : (
           notif.items.map((it) => (

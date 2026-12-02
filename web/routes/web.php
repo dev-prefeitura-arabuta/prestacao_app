@@ -79,10 +79,12 @@ Route::middleware(['auth.session'])->group(function () {
             // Histórico de Auditoria
             Route::get('history', [AuditHistoryController::class, 'index']);
             Route::get('history/{id}', [AuditHistoryController::class, 'show'])->whereNumber('id');
+            Route::get('history/{id}/print', [AuditHistoryController::class, 'print'])->whereNumber('id');
 
             // Apoio à avaliação
             Route::get('review', [ReviewController::class, 'queue']);
             Route::get('pendencias', [ReviewController::class, 'pendingByUser']);
+            Route::post('pendencias/{userId}/cobrar', [ReviewController::class, 'notifyReminder'])->whereNumber('userId');
             Route::post('accountability/{id}/confirm-sent', [AccountabilityController::class, 'confirmAllSent'])->whereNumber('id');
             Route::post('accountability/{id}/duplicate', [AccountabilityController::class, 'duplicate'])->whereNumber('id');
         });

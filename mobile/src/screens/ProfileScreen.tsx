@@ -5,7 +5,7 @@ import { MobileUser, ROLE_LABEL, apiGetMe, apiRemoveAvatar, apiUpdateProfile } f
 import { BackLink, Feedback, FeedbackBox, PrimaryButton } from '../components/ui';
 import { COLORS } from '../theme/colors';
 import { styles } from '../theme/styles';
-import { errorMessage, joinApiUrl } from '../utils/format';
+import { errorMessage, isMobilePhone, joinApiUrl } from '../utils/format';
 import { ImageSource, pickImage } from '../utils/pickImage';
 
 type AvatarPick = { uri: string; name: string; mimeType?: string };
@@ -97,6 +97,10 @@ export function ProfileScreen({
     }
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setFeedback({ type: 'err', text: 'Informe um e-mail válido.' });
+      return;
+    }
+    if (!isMobilePhone(whatsapp)) {
+      setFeedback({ type: 'err', text: 'O WhatsApp (celular) é obrigatório. Informe com DDD, ex: (49) 99999-9999.' });
       return;
     }
     if (newPassword.length > 0 && newPassword.length < 6) {
@@ -209,7 +213,7 @@ export function ProfileScreen({
         placeholderTextColor="#94a3b8"
       />
 
-      <Text style={[styles.label, { marginTop: 14 }]}>WhatsApp</Text>
+      <Text style={[styles.label, { marginTop: 14 }]}>WhatsApp (celular) *</Text>
       <TextInput
         style={styles.input}
         value={whatsapp}

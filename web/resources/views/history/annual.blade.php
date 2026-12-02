@@ -449,7 +449,7 @@
                 <div class="card">
                     <div class="card-toolbar">
                         <strong style="font-size: 0.92rem; color: #0f172a;">
-                            📊 Histórico Consolidado — <?= $selectedYear !== null ? 'Exercício ' . esc((string) $selectedYear) : 'Todos os Anos' ?> (<?= count($rows) ?>)
+                            <?= $selectedYear !== null ? 'Exercício ' . esc((string) $selectedYear) : 'Todos os Anos' ?> (<?= count($rows) ?>)
                         </strong>
                         <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
                             <input type="text" id="annualSearch" class="search-input" placeholder="Filtrar por ano, título, data ou situação...">

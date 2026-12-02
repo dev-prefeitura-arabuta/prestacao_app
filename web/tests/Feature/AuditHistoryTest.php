@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\AccountabilityHistory;
+use App\DTOs\AuditHistory\AuditEntryDTO;
 use App\Services\AuditHistoryService;
+use App\Support\ActiveSphere;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -25,7 +27,7 @@ class AuditHistoryTest extends TestCase
         AccountabilityHistory::log($ponte->id, $admin->id, 'Criou a prestação');
         AccountabilityHistory::log($obra->id, $admin->id, 'Confirmou o item 1');
 
-        $summaries = app(AuditHistoryService::class)->summaries();
+        $summaries = app(AuditHistoryService::class)->summaries(ActiveSphere::current());
 
         $this->assertCount(2, $summaries);
         // Atividade mais recente primeiro.
@@ -42,7 +44,9 @@ class AuditHistoryTest extends TestCase
             ->assertSee('Reforma da Ponte')
             ->assertSee('/history/' . $obra->id, false)
             ->assertSee('/history/' . $ponte->id, false)
-            ->assertDontSee('Enviou o item 1'); // ações antigas ficam só no detalhe
+            ->assertDontSee('Enviou o item 1') // ações antigas ficam só no detalhe
+            ->assertSee('id="fSearch"', false)
+            ->assertSee('data-cat="analise"', false);
     }
 
     public function test_detalhe_mostra_todo_o_historico_somente_da_prestacao(): void
@@ -109,5 +113,53 @@ class AuditHistoryTest extends TestCase
 
         $this->get('/history')->assertRedirect('/accountability');
         $this->get('/history/' . $acc->id)->assertRedirect('/accountability');
+        $this->get('/history/' . $acc->id . '/print')->assertRedirect('/accountability');
+    }
+
+    public function test_impressao_mostra_titulo_e_registros_em_ordem_cronologica(): void
+    {
+        $admin = $this->makeUser('admin');
+        $obra  = $this->makeAccountability(null, ['title' => 'Obra da Praça']);
+        $outra = $this->makeAccountability(null, ['title' => 'Outra']);
+
+        AccountabilityHistory::log($obra->id, $admin->id, 'Criou a prestação');
+        AccountabilityHistory::log($obra->id, $admin->id, 'Enviou o item 1');
+        AccountabilityHistory::log($outra->id, $admin->id, 'Ação de outra prestação');
+
+        $this->loginAs($admin)->get('/history/' . $obra->id)
+            ->assertSee('/history/' . $obra->id . '/print', false);
+
+        $this->loginAs($admin)->get('/history/' . $obra->id . '/print')
+            ->assertOk()
+            ->assertSee('Relatório de Histórico de Auditoria')
+            ->assertSee('Obra da Praça')
+            ->assertSee('#' . $obra->id)
+            ->assertDontSee('Ação de outra prestação')
+            ->assertSeeInOrder(['Criou a prestação', 'Enviou o item 1']);
+    }
+
+    public function test_impressao_de_prestacao_inexistente_retorna_404(): void
+    {
+        $this->loginAs($this->makeUser('admin'))->get('/history/999999/print')->assertNotFound();
+    }
+
+    public function test_categoria_da_acao_para_filtro(): void
+    {
+        $cases = [
+            'Prestação de contas Municipal criada com 3 item(ns) habilitado(s)' => 'criacao',
+            'Anexou 2 arquivo(s) no Item 4'                                    => 'anexo',
+            "Removeu anexo 'nf.pdf' do Item 4"                                 => 'anexo',
+            'Enviou o Item 4 com 2 anexo(s) para análise'                      => 'envio',
+            'Rejeitou o Item 4 — Motivo: ilegível'                             => 'analise',
+            'Enviou cobrança/lembrete via WhatsApp para Ana'                   => 'cobranca',
+            'Prestação de contas excluída'                                     => 'exclusao',
+            'Pausou e ocultou a prestação de contas para ajustes'              => 'edicao',
+            'Algo novo'                                                        => 'outros',
+        ];
+
+        foreach ($cases as $action => $expected) {
+            $dto = new AuditEntryDTO(1, 'X', $action, null);
+            $this->assertSame($expected, $dto->category(), $action);
+        }
     }
 }

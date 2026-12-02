@@ -1,19 +1,63 @@
 import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { SPHERES, Sphere } from '../api';
+import { COLORS } from '../theme/colors';
 import { styles } from '../theme/styles';
 import { useHeaderTopPadding } from '../theme/insets';
 import { BrandShieldIcon } from './Brand';
 
-/** Cabeçalho azul das telas autenticadas, com o sininho de notificações (admin). */
+/** Seletor Estadual/Federal (como o da sidebar do painel web). */
+function SphereToggle({ value, onChange }: { value: Sphere; onChange: (s: Sphere) => void }) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        marginTop: 12,
+        padding: 3,
+        borderRadius: 10,
+        backgroundColor: 'rgba(255,255,255,0.12)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.22)',
+      }}
+      accessibilityRole="radiogroup"
+    >
+      {SPHERES.map((s) => {
+        const active = s.value === value;
+        return (
+          <TouchableOpacity
+            key={s.value}
+            style={{
+              flex: 1,
+              alignItems: 'center',
+              paddingVertical: 7,
+              borderRadius: 8,
+              backgroundColor: active ? COLORS.orangeBright : 'transparent',
+            }}
+            onPress={() => !active && onChange(s.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={`Esfera ${s.label}`}
+          >
+            <Text style={{ color: active ? '#ffffff' : '#cbd5e1', fontWeight: '800', fontSize: 13 }}>{s.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Cabeçalho azul das telas autenticadas, com o sininho de notificações (admin) e o seletor de esfera. */
 export function AppHeader({
   title,
   userName,
   bell,
+  sphere,
 }: {
   title: string;
   userName: string;
   bell?: { enabled: boolean; unread: number; onPress: () => void };
+  sphere?: { value: Sphere; onChange: (s: Sphere) => void };
 }) {
   const paddingTop = useHeaderTopPadding();
   return (
@@ -51,6 +95,8 @@ export function AppHeader({
           </TouchableOpacity>
         )}
       </View>
+
+      {sphere && <SphereToggle value={sphere.value} onChange={sphere.onChange} />}
     </View>
   );
 }

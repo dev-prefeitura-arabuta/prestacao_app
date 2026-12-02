@@ -1,18 +1,81 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import type { PhotoLocation } from './utils/pickImage';
 
+/** Chave antiga do token no AsyncStorage (migrada para o SecureStore no primeiro uso). */
 const TOKEN_KEY = '@prestacao_token';
+/** Chave do token no SecureStore (só aceita letras, números, ".", "-" e "_"). */
+const SECURE_TOKEN_KEY = 'prestacao_token';
 const USER_KEY = '@prestacao_user';
-const API_URL_KEY = '@prestacao_api_url';
-const WA_QUEUE_KEY = '@prestacao_wa_retry_queue';
+/** Chave antiga: guardava a URL da API automaticamente; não é mais lida (ver getApiUrl). */
+const LEGACY_API_URL_KEY = '@prestacao_api_url';
+/** Fila antiga de cobranças WhatsApp (global); agora a fila é por usuário. */
+const LEGACY_WA_QUEUE_KEY = '@prestacao_wa_retry_queue';
+const waQueueKey = (userId: number) => `@prestacao_wa_retry_queue_u${userId}`;
+const SPHERE_KEY = '@prestacao_sphere';
+
+/** Esfera da prestação de contas: cada uma tem checklist, permissões e prestações próprias. */
+export type Sphere = 'estadual' | 'federal';
+
+export const SPHERES: Array<{ value: Sphere; label: string }> = [
+  { value: 'estadual', label: 'Estadual' },
+  { value: 'federal', label: 'Federal' },
+];
+
+export const SPHERE_LABEL: Record<Sphere, string> = { estadual: 'Estadual', federal: 'Federal' };
+
+let currentSphere: Sphere = 'estadual';
+
+/** Esfera ativa: vai no cabeçalho X-Sphere de todas as chamadas à API. */
+export function getSphere(): Sphere {
+  return currentSphere;
+}
+
+export async function setSphere(sphere: Sphere): Promise<void> {
+  currentSphere = sphere;
+  await AsyncStorage.setItem(SPHERE_KEY, sphere);
+}
+
+/** Restaura a última esfera escolhida (chamado no boot). */
+export async function loadStoredSphere(): Promise<Sphere> {
+  const saved = await AsyncStorage.getItem(SPHERE_KEY);
+  currentSphere = saved === 'federal' ? 'federal' : 'estadual';
+  return currentSphere;
+}
+
+const PRODUCTION_API_URL = 'https://prestacao.sidelabs.com.br';
 
 /**
- * URL padrão do backend. Pode ser trocada no build via EXPO_PUBLIC_API_URL (ver eas.json).
- * Precisa ser HTTPS: o iOS bloqueia HTTP sem TLS (App Transport Security).
+ * URL do backend, definida no build (não muda em tempo de execução). Ordem:
+ * 1. EXPO_PUBLIC_API_URL (variável de ambiente no momento do build/bundle);
+ * 2. só em desenvolvimento (__DEV__): `expo.extra.devApiUrl` do app.json (servidor na rede local);
+ * 3. `expo.extra.apiUrl` do app.json (produção);
+ * 4. PRODUCTION_API_URL.
  */
-export const DEFAULT_API_URL = (
-  process.env.EXPO_PUBLIC_API_URL || 'https://prestacao.sidelabs.com.br'
-).replace(/\/+$/, '');
+function resolveApiUrl(): string {
+  const extra = (Constants.expoConfig?.extra ?? {}) as { apiUrl?: string; devApiUrl?: string };
+  const url =
+    process.env.EXPO_PUBLIC_API_URL || (__DEV__ ? extra.devApiUrl : undefined) || extra.apiUrl || PRODUCTION_API_URL;
+  return url.trim().replace(/\/+$/, '');
+}
+
+export const DEFAULT_API_URL = resolveApiUrl();
+
+/**
+ * Chamado quando o servidor responde 401 a uma requisição autenticada (sessão expirada ou
+ * token revogado). Recebe o token usado, para ignorar respostas atrasadas de uma sessão anterior.
+ */
+let unauthorizedHandler: ((token: string) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((token: string) => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function notifyUnauthorized(token: string | undefined): void {
+  if (token && unauthorizedHandler) unauthorizedHandler(token);
+}
 
 /**
  * Erro de chamada à API. `network = true` quando não houve resposta do servidor
@@ -29,6 +92,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Verdadeiro quando o erro é um 401 (o tratamento global já levou o usuário ao login). */
+export function isAuthError(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 401;
+}
+
 export const OFFLINE_MESSAGE = 'Sem conexão com o servidor. Verifique sua internet.';
 
 /** Verdadeiro quando a falha foi de conexão (não uma recusa do servidor). */
@@ -38,13 +106,22 @@ export function isNetworkError(e: unknown): boolean {
   return e instanceof TypeError;
 }
 
-/** fetch que converte falha de conexão em ApiError(network). */
+/** fetch que envia a esfera ativa e converte falha de conexão em ApiError(network). */
 async function request(url: string, init?: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...((init?.headers as Record<string, string> | undefined) ?? {}),
+    'X-Sphere': currentSphere,
+  };
+  let res: Response;
   try {
-    return await fetch(url, init);
+    res = await fetch(url, { ...init, headers });
   } catch {
     throw new ApiError(OFFLINE_MESSAGE, 0, true);
   }
+  if (res.status === 401 && headers.Authorization) {
+    notifyUnauthorized(headers.Authorization.replace(/^Bearer\s+/i, ''));
+  }
+  return res;
 }
 
 async function readJson(res: Response, fallbackMsg: string): Promise<any> {
@@ -100,6 +177,10 @@ export interface ChecklistItem {
     file_ext: string;
     file_size: number;
     created_at: string;
+    /** Local onde a foto foi tirada (null se não for foto geolocalizada). */
+    latitude?: number | null;
+    longitude?: number | null;
+    location_accuracy?: number | null;
   }>;
   assigned_users?: Array<{
     id: number;
@@ -110,6 +191,7 @@ export interface ChecklistItem {
 
 export interface AccountabilityDetail {
   id: number;
+  sphere?: Sphere;
   title: string;
   description: string;
   deadline: string;
@@ -151,30 +233,52 @@ export interface PendingPersonRow {
   reminder_text: string;
 }
 
+/**
+ * URL base da API. Versões anteriores gravavam a URL no AsyncStorage e a trocavam por um IP
+ * local; como não há tela para configurá-la, vale sempre a URL definida no build.
+ */
 export async function getApiUrl(): Promise<string> {
-  const saved = (await AsyncStorage.getItem(API_URL_KEY))?.trim().replace(/\/+$/, '');
-  if (
-    !saved ||
-    saved === 'http://localhost:8000' ||
-    saved === 'http://10.0.2.2:8000' ||
-    saved === 'http://192.168.11.4:8000' ||
-    saved === 'http://192.168.11.86:8000'
-  ) {
-    await AsyncStorage.setItem(API_URL_KEY, DEFAULT_API_URL);
-    return DEFAULT_API_URL;
-  }
-  return saved;
+  return DEFAULT_API_URL;
 }
 
-export async function setApiUrl(url: string): Promise<void> {
-  await AsyncStorage.setItem(API_URL_KEY, url.trim().replace(/\/+$/, ''));
+// ---------- Sessão (token no SecureStore; na web, que não tem SecureStore, no AsyncStorage) ----------
+
+const SECURE_STORE_SUPPORTED = Platform.OS !== 'web';
+
+async function readToken(): Promise<string | null> {
+  if (!SECURE_STORE_SUPPORTED) return AsyncStorage.getItem(TOKEN_KEY);
+  try {
+    const secure = await SecureStore.getItemAsync(SECURE_TOKEN_KEY);
+    if (secure) return secure;
+  } catch {
+    // Chave do Keystore invalidada: segue como se não houvesse token seguro
+  }
+  // Migração: token salvo em texto puro por versões anteriores
+  const legacy = await AsyncStorage.getItem(TOKEN_KEY);
+  if (legacy) {
+    try {
+      await SecureStore.setItemAsync(SECURE_TOKEN_KEY, legacy);
+      await AsyncStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // mantém no AsyncStorage e tenta migrar de novo no próximo boot
+    }
+  }
+  return legacy;
+}
+
+async function writeToken(token: string): Promise<void> {
+  if (!SECURE_STORE_SUPPORTED) {
+    await AsyncStorage.setItem(TOKEN_KEY, token);
+    return;
+  }
+  await SecureStore.setItemAsync(SECURE_TOKEN_KEY, token);
+  await AsyncStorage.removeItem(TOKEN_KEY);
 }
 
 export async function getStoredSession(): Promise<{ token: string; user: MobileUser } | null> {
-  const [token, rawUser] = await Promise.all([
-    AsyncStorage.getItem(TOKEN_KEY),
-    AsyncStorage.getItem(USER_KEY),
-  ]);
+  // Limpeza de chaves de versões anteriores (URL gravada automaticamente e fila WhatsApp global)
+  AsyncStorage.multiRemove([LEGACY_API_URL_KEY, LEGACY_WA_QUEUE_KEY]).catch(() => {});
+  const [token, rawUser] = await Promise.all([readToken(), AsyncStorage.getItem(USER_KEY)]);
   if (!token || !rawUser) return null;
   try {
     return { token, user: JSON.parse(rawUser) as MobileUser };
@@ -185,6 +289,31 @@ export async function getStoredSession(): Promise<{ token: string; user: MobileU
 
 export async function clearSession(): Promise<void> {
   await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]);
+  if (SECURE_STORE_SUPPORTED) {
+    await SecureStore.deleteItemAsync(SECURE_TOKEN_KEY).catch(() => {});
+  }
+}
+
+/**
+ * Revoga o token no servidor. Não bloqueia o logout: sem conexão (ou servidor lento, 5 s)
+ * o app sai mesmo assim e o token expira sozinho no servidor.
+ */
+export async function apiLogout(token: string): Promise<void> {
+  const baseUrl = await getApiUrl();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    // fetch direto: um 401 aqui (token já inválido) não deve disparar o aviso de sessão expirada
+    await fetch(`${baseUrl}/api/mobile/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch {
+    // offline ou tempo esgotado: ignora
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface QuickLoginUser {
@@ -196,7 +325,7 @@ export interface QuickLoginUser {
 
 export async function apiGetQuickLoginUsers(baseUrl: string): Promise<QuickLoginUser[]> {
   const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
-  const res = await fetch(`${cleanUrl}/api/mobile/quick-users`, {
+  const res = await request(`${cleanUrl}/api/mobile/quick-users`, {
     headers: { Accept: 'application/json' },
   });
   const data = await res.json();
@@ -212,9 +341,7 @@ export async function apiLogin(
   password: string
 ): Promise<{ token: string; user: MobileUser }> {
   const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
-  await setApiUrl(cleanUrl);
-
-  const res = await fetch(`${cleanUrl}/api/mobile/login`, {
+  const res = await request(`${cleanUrl}/api/mobile/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ email, password }),
@@ -222,39 +349,38 @@ export async function apiLogin(
 
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Falha ao fazer login.');
+    throw new ApiError(data.error || 'Falha ao fazer login.', res.status);
   }
 
-  await AsyncStorage.setItem(TOKEN_KEY, data.token);
+  await writeToken(data.token);
   await AsyncStorage.setItem(USER_KEY, JSON.stringify(data.user));
   return { token: data.token, user: data.user };
 }
 
 export async function apiForgotPassword(baseUrl: string, email: string): Promise<string> {
   const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
-  await setApiUrl(cleanUrl);
-  const res = await fetch(`${cleanUrl}/api/mobile/forgot-password`, {
+  const res = await request(`${cleanUrl}/api/mobile/forgot-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ email }),
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Não foi possível enviar o código.');
+    throw new ApiError(data.error || 'Não foi possível enviar o código.', res.status);
   }
   return data.message || 'Código enviado!';
 }
 
 export async function apiVerifyResetCode(baseUrl: string, email: string, code: string): Promise<string> {
   const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
-  const res = await fetch(`${cleanUrl}/api/mobile/reset-password/verify`, {
+  const res = await request(`${cleanUrl}/api/mobile/reset-password/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ email, code }),
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Código inválido.');
+    throw new ApiError(data.error || 'Código inválido.', res.status);
   }
   return data.message || 'Código validado!';
 }
@@ -267,7 +393,7 @@ export async function apiResetPassword(
   passwordConfirmation: string
 ): Promise<string> {
   const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
-  const res = await fetch(`${cleanUrl}/api/mobile/reset-password`, {
+  const res = await request(`${cleanUrl}/api/mobile/reset-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -279,7 +405,7 @@ export async function apiResetPassword(
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Não foi possível redefinir a senha.');
+    throw new ApiError(data.error || 'Não foi possível redefinir a senha.', res.status);
   }
   return data.message || 'Senha redefinida com sucesso!';
 }
@@ -296,12 +422,25 @@ export async function apiGetAccountabilities(token: string): Promise<Accountabil
   return data.data || [];
 }
 
+/** Itens do checklist da esfera ativa (para criar prestação). */
+export async function apiGetChecklistItems(token: string): Promise<Array<{ item_number: number; title: string }>> {
+  const baseUrl = await getApiUrl();
+  const res = await request(`${baseUrl}/api/mobile/checklist-items`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  });
+  const data = await readJson(res, 'Erro ao carregar o checklist');
+  if (!res.ok || !data.success) {
+    throw new ApiError(data.error || 'Erro ao carregar o checklist.', res.status);
+  }
+  return data.data || [];
+}
+
 export async function apiCreateAccountability(
   token: string,
   payload: { title: string; description?: string; deadline?: string; enabled_items?: number[] }
 ): Promise<{ id: number; message: string }> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/accountabilities`, {
+  const res = await request(`${baseUrl}/api/mobile/accountabilities`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -312,7 +451,7 @@ export async function apiCreateAccountability(
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao criar prestação de contas.');
+    throw new ApiError(data.error || 'Erro ao criar prestação de contas.', res.status);
   }
   return {
     id: data.data?.id,
@@ -379,6 +518,7 @@ async function uploadMultipart(
     xhr.timeout = 60000;
 
     xhr.onload = () => {
+      if (xhr.status === 401) notifyUnauthorized(token);
       const raw = xhr.responseText || '';
       let data: any = null;
       try {
@@ -417,7 +557,9 @@ export async function apiUploadAttachment(
   itemNumber: number,
   file: { uri: string; name: string; mimeType?: string },
   /** Identificador da fila offline: o servidor ignora reenvios com o mesmo valor. */
-  clientUploadId?: string
+  clientUploadId?: string,
+  /** Posição GPS da foto tirada pela câmera. */
+  location?: PhotoLocation
 ): Promise<{ duplicate: boolean }> {
   const baseUrl = await getApiUrl();
   const formData = new FormData();
@@ -426,6 +568,14 @@ export async function apiUploadAttachment(
 
   if (clientUploadId) {
     formData.append('client_upload_id', clientUploadId);
+  }
+  if (location) {
+    formData.append('latitude', String(location.latitude));
+    formData.append('longitude', String(location.longitude));
+    if (location.accuracy != null) formData.append('location_accuracy', String(location.accuracy));
+    // O servidor carimba data/hora e endereço na foto
+    if (location.capturedAt) formData.append('captured_at', location.capturedAt);
+    if (location.address) formData.append('location_address', location.address);
   }
 
   if (Platform.OS === 'web') {
@@ -498,6 +648,9 @@ export async function apiDeleteAttachment(
   return data.message || 'Anexo removido com sucesso!';
 }
 
+/** Tentativas por cobrança (contando a primeira) antes de desistir de reenviar automaticamente. */
+export const WA_MAX_ATTEMPTS = 5;
+
 export interface PendingWaReminder {
   id: string;
   accountability_id: number;
@@ -511,9 +664,10 @@ export interface PendingWaReminder {
   last_error?: string;
 }
 
-export async function getWaRetryQueue(): Promise<PendingWaReminder[]> {
+/** Fila de cobranças não entregues do usuário logado (`ownerId`); cada conta tem a sua. */
+export async function getWaRetryQueue(ownerId: number): Promise<PendingWaReminder[]> {
   try {
-    const raw = await AsyncStorage.getItem(WA_QUEUE_KEY);
+    const raw = await AsyncStorage.getItem(waQueueKey(ownerId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -522,18 +676,19 @@ export async function getWaRetryQueue(): Promise<PendingWaReminder[]> {
   }
 }
 
-export async function saveWaRetryQueue(list: PendingWaReminder[]): Promise<void> {
+export async function saveWaRetryQueue(ownerId: number, list: PendingWaReminder[]): Promise<void> {
   if (!list.length) {
-    await AsyncStorage.removeItem(WA_QUEUE_KEY);
+    await AsyncStorage.removeItem(waQueueKey(ownerId));
     return;
   }
-  await AsyncStorage.setItem(WA_QUEUE_KEY, JSON.stringify(list));
+  await AsyncStorage.setItem(waQueueKey(ownerId), JSON.stringify(list));
 }
 
 export async function enqueueWaReminder(
+  ownerId: number,
   item: Omit<PendingWaReminder, 'id' | 'created_at' | 'attempts'>
 ): Promise<PendingWaReminder[]> {
-  const current = await getWaRetryQueue();
+  const current = await getWaRetryQueue(ownerId);
   const next: PendingWaReminder[] = [
     ...current,
     {
@@ -543,77 +698,127 @@ export async function enqueueWaReminder(
       attempts: 1,
     },
   ];
-  await saveWaRetryQueue(next);
+  await saveWaRetryQueue(ownerId, next);
   return next;
+}
+
+export interface WaSendResult {
+  delivered: boolean;
+  status: number;
+  message: string;
+  wa_url: string;
+  /** Servidor respondeu 409 `whatsapp_disabled`: envio automático desligado (não adianta repetir). */
+  disabled: boolean;
+  /** Falha temporária (sem conexão, 5xx, 408, 429 ou OpenWA não entregou): vale tentar de novo. */
+  retryable: boolean;
+  /** Falha de conexão (não conta como tentativa). */
+  network: boolean;
 }
 
 export async function apiTrySendWaReminder(
   token: string,
   accountabilityId: number,
   payload: { user_id: number; item_number?: number; custom_message?: string }
-): Promise<{ delivered: boolean; status: number; message: string; wa_url: string }> {
+): Promise<WaSendResult> {
   const baseUrl = await getApiUrl();
+  let res: Response;
   try {
-    const res = await fetch(
-      `${baseUrl}/api/mobile/accountabilities/${accountabilityId}/remind-whatsapp`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-      }
-    );
-    const data = await parseJsonSafe(res, 'Falha na API WhatsApp');
-    const delivered = res.status === 200 && !!data?.success && !!data?.sent_via_api;
-    return {
-      delivered,
-      status: res.status,
-      message: data?.message || data?.error || `HTTP ${res.status}`,
-      wa_url: data?.wa_url || '',
-    };
+    res = await request(`${baseUrl}/api/mobile/accountabilities/${accountabilityId}/remind-whatsapp`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
   } catch (e: unknown) {
     return {
       delivered: false,
       status: 0,
-      message: e instanceof Error ? e.message : 'Sem conexão com o servidor.',
+      message: e instanceof Error ? e.message : OFFLINE_MESSAGE,
       wa_url: '',
+      disabled: false,
+      retryable: true,
+      network: true,
     };
   }
+
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    // resposta sem JSON (ex.: página de erro do servidor)
+  }
+  const status = res.status;
+  const delivered = status === 200 && !!data?.success && !!data?.sent_via_api;
+  const disabled = status === 409 && data?.code === 'whatsapp_disabled';
+  // 200 sem sent_via_api = OpenWA ativo mas não entregou (ou servidor antigo com OpenWA desligado)
+  const retryable =
+    !delivered && !disabled && (status >= 500 || status === 408 || status === 429 || (status === 200 && !!data?.success));
+  return {
+    delivered,
+    status,
+    message: data?.message || data?.error || `HTTP ${status}`,
+    wa_url: data?.wa_url || '',
+    disabled,
+    retryable,
+    network: false,
+  };
 }
 
-export async function flushWaRetryQueue(
-  token: string
-): Promise<{ sent: number; remaining: number; queue: PendingWaReminder[] }> {
-  const current = await getWaRetryQueue();
-  if (!current.length) {
-    return { sent: 0, remaining: 0, queue: [] };
-  }
+export interface WaFlushResult {
+  sent: number;
+  remaining: number;
+  queue: PendingWaReminder[];
+  /** Cobranças descartadas (recusa definitiva ou limite de tentativas atingido). */
+  dropped: number;
+  /** O servidor informou que o envio automático está desligado: a fila foi esvaziada. */
+  disabled: boolean;
+}
 
-  let sent = 0;
+export async function flushWaRetryQueue(token: string, ownerId: number): Promise<WaFlushResult> {
+  const current = await getWaRetryQueue(ownerId);
+  const result: WaFlushResult = { sent: 0, remaining: 0, queue: [], dropped: 0, disabled: false };
+  if (!current.length) return result;
+
   const stillPending: PendingWaReminder[] = [];
 
-  for (const item of current) {
+  for (let i = 0; i < current.length; i++) {
+    const item = current[i];
     const res = await apiTrySendWaReminder(token, item.accountability_id, {
       user_id: item.user_id,
       item_number: item.item_number,
       custom_message: item.custom_message,
     });
     if (res.delivered) {
-      sent++;
-    } else {
-      stillPending.push({
-        ...item,
-        attempts: item.attempts + 1,
-        last_error: res.message,
-      });
+      result.sent++;
+      continue;
     }
+    if (res.disabled) {
+      // Envio automático desligado no servidor: descarta toda a fila
+      result.disabled = true;
+      result.dropped += current.length - i + stillPending.length;
+      stillPending.length = 0;
+      break;
+    }
+    if (res.network || res.status === 401) {
+      // Sem conexão ou sessão expirada: mantém este e os próximos sem gastar tentativas
+      stillPending.push(...current.slice(i));
+      break;
+    }
+    const attempts = item.attempts + 1;
+    if (!res.retryable || attempts >= WA_MAX_ATTEMPTS) {
+      result.dropped++;
+      continue;
+    }
+    stillPending.push({ ...item, attempts, last_error: res.message });
   }
 
-  await saveWaRetryQueue(stillPending);
-  return { sent, remaining: stillPending.length, queue: stillPending };
+  await saveWaRetryQueue(ownerId, stillPending);
+  result.queue = stillPending;
+  result.remaining = stillPending.length;
+  return result;
 }
 
 export async function apiRemindWhatsapp(
@@ -622,7 +827,7 @@ export async function apiRemindWhatsapp(
   payload: { user_id: number; item_number?: number; custom_message?: string }
 ): Promise<{ sent_via_api: boolean; message: string; wa_url: string }> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(
+  const res = await request(
     `${baseUrl}/api/mobile/accountabilities/${accountabilityId}/remind-whatsapp`,
     {
       method: 'POST',
@@ -634,9 +839,17 @@ export async function apiRemindWhatsapp(
       body: JSON.stringify(payload),
     }
   );
-  const data = await res.json();
+  const data = await readJson(res, 'Erro ao enviar cobrança por WhatsApp');
+  if (res.status === 409 && data?.code === 'whatsapp_disabled') {
+    // Envio automático desligado no servidor: a tela oferece o WhatsApp do celular (wa_url)
+    return {
+      sent_via_api: false,
+      message: data.error || data.message || 'O envio automático pelo WhatsApp está desativado no servidor.',
+      wa_url: data.wa_url || '',
+    };
+  }
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao enviar cobrança por WhatsApp.');
+    throw new ApiError(data.error || 'Erro ao enviar cobrança por WhatsApp.', res.status);
   }
   return {
     sent_via_api: !!data.sent_via_api,
@@ -649,25 +862,14 @@ export async function apiGetAnnualHistory(
   token: string
 ): Promise<Record<string, Array<{ id: number; year: number; title: string; deadline: string }>>> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/annual-history`, {
+  const res = await request(`${baseUrl}/api/mobile/annual-history`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar histórico anual.');
+    throw new ApiError(data.error || 'Erro ao carregar histórico anual.', res.status);
   }
   return data.years || {};
-}
-
-export interface SpreadsheetSummaryRow {
-  id: number;
-  title: string;
-  attachments_count: number;
-  entries_count: number;
-  receitas: number;
-  aportes: number;
-  despesas: number;
-  saldo: number;
 }
 
 export interface AuditLogRow {
@@ -688,38 +890,26 @@ export interface SettingsSummaryData {
   ai_enabled: boolean;
 }
 
-export async function apiGetSpreadsheetSummary(token: string): Promise<SpreadsheetSummaryRow[]> {
-  const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/spreadsheet`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-  });
-  const data = await res.json();
-  if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar planilha.');
-  }
-  return data.data || [];
-}
-
 export async function apiGetAuditHistory(token: string): Promise<AuditLogRow[]> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/audit-history`, {
+  const res = await request(`${baseUrl}/api/mobile/audit-history`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar auditoria.');
+    throw new ApiError(data.error || 'Erro ao carregar auditoria.', res.status);
   }
   return data.data || [];
 }
 
 export async function apiGetUsers(token: string): Promise<MobileUser[]> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/users`, {
+  const res = await request(`${baseUrl}/api/mobile/users`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar usuários.');
+    throw new ApiError(data.error || 'Erro ao carregar usuários.', res.status);
   }
   return data.data || [];
 }
@@ -734,16 +924,19 @@ export interface EditableUserDetail {
   is_primary_admin?: boolean;
   allowed_items: number[];
   all_items: Array<{ item_number: number; title: string }>;
+  /** Permissões e checklist de cada esfera. */
+  allowed_items_by_sphere?: Partial<Record<Sphere, number[]>>;
+  catalogs?: Partial<Record<Sphere, Array<{ item_number: number; title: string }>>>;
 }
 
 export async function apiGetUserDetail(token: string, id: number): Promise<EditableUserDetail> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/users/${id}`, {
+  const res = await request(`${baseUrl}/api/mobile/users/${id}`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar dados do usuário.');
+    throw new ApiError(data.error || 'Erro ao carregar dados do usuário.', res.status);
   }
   return data.data;
 }
@@ -757,11 +950,11 @@ export async function apiUpdateUser(
     whatsapp: string;
     role: UserRole;
     password?: string;
-    allowed_items: number[];
+    allowed_items: Partial<Record<Sphere, number[]>>;
   }
 ): Promise<string> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/users/${id}`, {
+  const res = await request(`${baseUrl}/api/mobile/users/${id}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -772,19 +965,19 @@ export async function apiUpdateUser(
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao atualizar usuário.');
+    throw new ApiError(data.error || 'Erro ao atualizar usuário.', res.status);
   }
   return data.message || 'Usuário e permissões atualizados com sucesso!';
 }
 
 export async function apiGetSettingsSummary(token: string): Promise<SettingsSummaryData> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/settings-summary`, {
+  const res = await request(`${baseUrl}/api/mobile/settings-summary`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar configurações.');
+    throw new ApiError(data.error || 'Erro ao carregar configurações.', res.status);
   }
   return data.data;
 }
@@ -795,12 +988,12 @@ export async function saveStoredUser(user: MobileUser): Promise<void> {
 
 export async function apiGetMe(token: string): Promise<MobileUser> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/me`, {
+  const res = await request(`${baseUrl}/api/mobile/me`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao carregar perfil.');
+    throw new ApiError(data.error || 'Erro ao carregar perfil.', res.status);
   }
   await saveStoredUser(data.user);
   return data.user;
@@ -852,7 +1045,7 @@ export async function apiUpdateProfile(
 
 export async function apiRemoveAvatar(token: string): Promise<{ message: string; user: MobileUser }> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/profile/avatar`, {
+  const res = await request(`${baseUrl}/api/mobile/profile/avatar`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -861,7 +1054,7 @@ export async function apiRemoveAvatar(token: string): Promise<{ message: string;
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
-    throw new Error(data.error || 'Erro ao remover foto.');
+    throw new ApiError(data.error || 'Erro ao remover foto.', res.status);
   }
   await saveStoredUser(data.user);
   return { message: data.message || 'Foto removida com sucesso!', user: data.user };
@@ -883,12 +1076,13 @@ export async function apiGetNotifications(token: string): Promise<{
   items: AdminNotificationItem[];
 }> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/notifications`, {
+  const res = await request(`${baseUrl}/api/mobile/notifications`, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   });
-  const data = await res.json();
+  const data = await readJson(res, 'Erro ao carregar notificações');
   if (!res.ok || !data.success) {
-    return { enabled: true, unread_count: 0, items: [] };
+    // Não mascara o erro (ex.: 401): o hook mantém o estado anterior e o 401 volta ao login
+    throw new ApiError(data.error || 'Erro ao carregar notificações.', res.status);
   }
   return {
     enabled: !!data.enabled,
@@ -899,7 +1093,7 @@ export async function apiGetNotifications(token: string): Promise<{
 
 export async function apiToggleNotifications(token: string, enabled: boolean): Promise<boolean> {
   const baseUrl = await getApiUrl();
-  const res = await fetch(`${baseUrl}/api/mobile/notifications/toggle`, {
+  const res = await request(`${baseUrl}/api/mobile/notifications/toggle`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -914,7 +1108,7 @@ export async function apiToggleNotifications(token: string, enabled: boolean): P
 
 export async function apiMarkNotificationRead(token: string, id: number): Promise<void> {
   const baseUrl = await getApiUrl();
-  await fetch(`${baseUrl}/api/mobile/notifications/${id}/read`, {
+  await request(`${baseUrl}/api/mobile/notifications/${id}/read`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   }).catch(() => {});
@@ -922,7 +1116,7 @@ export async function apiMarkNotificationRead(token: string, id: number): Promis
 
 export async function apiMarkAllNotificationsRead(token: string): Promise<void> {
   const baseUrl = await getApiUrl();
-  await fetch(`${baseUrl}/api/mobile/notifications/read-all`, {
+  await request(`${baseUrl}/api/mobile/notifications/read-all`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
   }).catch(() => {});

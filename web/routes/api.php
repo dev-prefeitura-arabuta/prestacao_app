@@ -36,23 +36,26 @@ Route::prefix('mobile')->group(function () {
             ->name('mobile.attachments.preview');
         Route::delete('attachments/{attachmentId}', [MobileApiController::class, 'deleteAttachment'])
             ->whereNumber('attachmentId');
-    });
 
-    // Administrador e Visualizador: consultas e notificações
-    Route::middleware(['auth.mobile:staff', 'mobile.business', 'readonly'])->group(function () {
-        Route::get('review-queue', [MobileApiController::class, 'reviewQueue']);
-        Route::get('pending-by-user', [MobileApiController::class, 'pendingByUser']);
-        Route::get('annual-history', [MobileApiController::class, 'annualHistory']);
-        Route::get('audit-history', [MobileApiController::class, 'auditHistory']);
+        // Sininho: cada usuário vê as próprias notificações (admin: atividades; usuário: cobranças recebidas)
         Route::get('notifications', [MobileApiController::class, 'notifications']);
         Route::post('notifications/toggle', [MobileApiController::class, 'toggleNotifications']);
         Route::post('notifications/read-all', [MobileApiController::class, 'markAllNotificationsRead']);
         Route::post('notifications/{id}/read', [MobileApiController::class, 'markNotificationRead'])->whereNumber('id');
     });
 
+    // Administrador e Visualizador: consultas
+    Route::middleware(['auth.mobile:staff', 'mobile.business', 'readonly'])->group(function () {
+        Route::get('review-queue', [MobileApiController::class, 'reviewQueue']);
+        Route::get('pending-by-user', [MobileApiController::class, 'pendingByUser']);
+        Route::get('annual-history', [MobileApiController::class, 'annualHistory']);
+        Route::get('audit-history', [MobileApiController::class, 'auditHistory']);
+    });
+
     // Somente administradores
     Route::middleware(['auth.mobile:admin', 'mobile.business'])->group(function () {
         Route::post('accountabilities', [MobileApiController::class, 'createAccountability']);
+        Route::get('checklist-items', [MobileApiController::class, 'checklistItems']);
         Route::post('accountabilities/{id}/remind-whatsapp', [MobileApiController::class, 'remindWhatsapp'])
             ->whereNumber('id');
         Route::post('accountabilities/{id}/items/{itemNumber}/status', [MobileApiController::class, 'updateItemStatus'])

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Accountability;
+use App\Models\GeneralSettings;
 use App\Support\Role;
 use App\Services\AuditHistoryService;
 use App\Support\ActiveSphere;
@@ -31,6 +33,28 @@ class AuditHistoryController extends Controller
 
         return view('audit_history.show', $this->layoutData() + [
             'trail' => $trail,
+        ]);
+    }
+
+    /**
+     * /history/{id}/print — versão para impressão da trilha de auditoria, em ordem cronológica.
+     */
+    public function print(int $id): View
+    {
+        $trail = $this->auditHistory->trailFor($id);
+        abort_if($trail === null, 404);
+
+        $settings = GeneralSettings::getSettings();
+
+        return view('audit_history.print', [
+            'trail'       => $trail,
+            'sphereLabel' => Accountability::sphereById($id)->label(),
+            'appName'     => $settings['app_name'] ?? 'Sistema de Prestação',
+            'appLogoUrl'  => ! empty($settings['app_logo'])
+                ? site_url('app-logo') . '?v=' . md5((string) $settings['app_logo'])
+                : null,
+            'printedBy'   => session('user_name') ?: session('username'),
+            'printedAt'   => now(),
         ]);
     }
 
