@@ -31,6 +31,8 @@ Route::prefix('mobile')->group(function () {
             ->whereNumber('itemNumber');
         Route::post('accountabilities/{id}/submit', [MobileApiController::class, 'submitAccountability'])
             ->whereNumber('id');
+        Route::post('accountabilities/{id}/rag-ask', [MobileApiController::class, 'ragAsk'])
+            ->whereNumber('id');
         Route::get('attachments/{attachmentId}/preview', [MobileApiController::class, 'previewAttachment'])
             ->whereNumber('attachmentId')
             ->name('mobile.attachments.preview');

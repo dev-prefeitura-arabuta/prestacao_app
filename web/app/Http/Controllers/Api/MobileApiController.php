@@ -26,6 +26,7 @@ use App\Services\ItemReviewService;
 use App\Services\PendingByUserService;
 use App\Services\GeminiSummaryService;
 use App\Services\MobileTokenService;
+use App\Services\RagService;
 use App\Services\OpenWaService;
 use App\Services\PasswordResetService;
 use App\Services\ProfileService;
@@ -1224,5 +1225,22 @@ class MobileApiController extends Controller
         AdminNotification::where('user_id', (int) $user->id)->where('is_read', false)->update(['is_read' => true]);
 
         return response()->json(['success' => true]);
+    }
+
+    public function ragAsk(Request $request, int $id)
+    {
+        $user = $this->authenticate($request);
+        if (! $user) {
+            return response()->json(['success' => false, 'error' => 'Não autenticado.'], 401);
+        }
+
+        $question = trim((string) $request->input('question', 'Quais documentos estão faltando nesta prestação de contas?'));
+
+        try {
+            $rag = new RagService();
+            return response()->json($rag->ask($question, $id));
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'error' => 'Erro na consulta RAG: ' . $e->getMessage()], 500);
+        }
     }
 }

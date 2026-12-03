@@ -52,6 +52,7 @@ Route::middleware(['auth.session'])->group(function () {
         Route::get('accountability/{id}/print-pdf', [AccountabilityController::class, 'printPdf'])->whereNumber('id');
         Route::get('accountability/{id}/report', [AccountabilityController::class, 'report'])->whereNumber('id');
         Route::post('accountability/{id}/assistant', [AccountabilityController::class, 'localAssistant'])->whereNumber('id');
+    Route::post('accountability/{id}/rag-index', [AccountabilityController::class, 'ragIndex'])->whereNumber('id');
         Route::post('accountability/{id}/analyze-all', [AccountabilityController::class, 'analyzeAll'])->whereNumber('id');
         Route::post('accountability/{id}/submit', [AccountabilityController::class, 'submitAccountability'])->whereNumber('id');
         Route::post('accountability/{id}/send-email', [AccountabilityController::class, 'sendEmail'])->whereNumber('id');

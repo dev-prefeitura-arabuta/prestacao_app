@@ -20,6 +20,7 @@ use App\Services\AttachmentService;
 use App\Services\ExtractiveAssistantService;
 use App\Services\ItemReviewService;
 use App\Services\OllamaService;
+use App\Services\RagService;
 use App\Services\SmtpMailService;
 use App\Support\ActiveSphere;
 use App\Support\Actor;
@@ -1030,16 +1031,9 @@ class AccountabilityController extends Controller
                 }
             }
 
-            $question = trim((string) $request->input('question', 'resumo geral'));
-            $service  = new ExtractiveAssistantService();
-            $result   = $service->answer(
-                $question,
-                $accountability,
-                $visibleItems,
-                $itemStatuses,
-                $itemReasons,
-                $attachments
-            );
+            $question = trim((string) $request->input('question', 'Quais documentos estão faltando nesta prestação de contas?'));
+            $rag      = new RagService();
+            $result   = $rag->ask($question, $id);
 
             $result['csrf_hash'] = csrf_token();
 
@@ -1049,7 +1043,27 @@ class AccountabilityController extends Controller
 
             return response()->json([
                 'success'   => false,
-                'error'     => 'Erro no assistente local. Tente novamente.',
+                'error'     => 'Erro no assistente RAG. Tente novamente.',
+                'csrf_hash' => csrf_token(),
+            ], 500);
+        }
+    }
+
+    public function ragIndex(int $id)
+    {
+        try {
+            $rag = new RagService();
+            $res = $rag->indexAccountability($id);
+            return response()->json([
+                'success'   => true,
+                'data'      => $res,
+                'csrf_hash' => csrf_token(),
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+            return response()->json([
+                'success'   => false,
+                'error'     => 'Erro ao indexar documentos no banco vetorial RAG.',
                 'csrf_hash' => csrf_token(),
             ], 500);
         }
