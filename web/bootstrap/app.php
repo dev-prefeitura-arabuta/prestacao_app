@@ -12,6 +12,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prependToGroup('web', \App\Http\Middleware\ResolveTenantMiddleware::class);
+        $middleware->prependToGroup('api', \App\Http\Middleware\ResolveTenantMiddleware::class);
+
         $middleware->alias([
             'auth.session' => \App\Http\Middleware\AuthSessionMiddleware::class,
             'auth.mobile'  => \App\Http\Middleware\MobileTokenAuth::class,

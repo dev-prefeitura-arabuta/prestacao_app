@@ -61,6 +61,20 @@ class UsersController extends Controller
 
     public function store(Request $request)
     {
+        // Limite de usuários da licença (quando rodando em portal multi-tenant)
+        if (app()->bound('current_tenant')) {
+            $tenant = app('current_tenant');
+            $maxUsers = (int) ($tenant->max_users ?? 0);
+            if ($maxUsers > 0) {
+                $currentCount = (int) User::where('is_developer', false)->count();
+                if ($currentCount >= $maxUsers) {
+                    return back()->withInput()->with('errors_list', [
+                        "Limite de usuários da licença atingido ({$currentCount}/{$maxUsers}). Solicite ampliação da licença.",
+                    ]);
+                }
+            }
+        }
+
         $validator = Validator::make($request->all(), [
             'name'     => 'required|min:3|max:100',
             'email'    => 'required|email|max:100|unique:users,email',
