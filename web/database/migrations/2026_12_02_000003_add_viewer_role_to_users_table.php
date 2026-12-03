@@ -17,6 +17,12 @@ return new class extends Migration
             return;
         }
 
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check');
+            DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'user', 'viewer'))");
+            return;
+        }
+
         Schema::table('users', function (Blueprint $table) {
             $table->enum('role', ['admin', 'user', 'viewer'])->default('user')->change();
         });
@@ -30,6 +36,12 @@ return new class extends Migration
 
         // Visualizadores voltam a ser usuários comuns (sem itens liberados, não alteram nada).
         DB::table('users')->where('role', 'viewer')->update(['role' => 'user']);
+
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check');
+            DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'user'))");
+            return;
+        }
 
         Schema::table('users', function (Blueprint $table) {
             $table->enum('role', ['admin', 'user'])->default('user')->change();
